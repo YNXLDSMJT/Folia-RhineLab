@@ -1,0 +1,39 @@
+Rhine Lab Music / 莱茵音乐
+Upstream attribution and modification notice — 2026-09-28
+
+3D MODELING, SCENE AND ORIGINAL VISUALS: BASED ON RHINELABUI
+RhineLabUI by LBEILC
+https://github.com/LBEILC/RhineLabUI
+Copyright (c) 2026 LBEILC
+Original content that its author has the right to license is provided under MIT.
+Retain licenses/RhineLabUI-MIT.txt with redistributed code, models and artwork.
+
+THE ENTIRE MUSIC BACKEND: BASED ON LX MUSIC DESKTOP
+LX Music Desktop by lyswhut and contributors
+https://github.com/lyswhut/lx-music-desktop
+Base: v2.12.6, commit ad95d5091c9ed689fa72b5e5c849df65f5a679ce
+The Apache License 2.0 is retained in LICENSE. The upstream application
+agreements remain in licenses/license_zh.txt, license_en.txt and license.rtf.
+
+This is an independently modified frontend, not an official LX Music release
+or an official RhineLabUI release. The player engine, media services, storage,
+playlists, downloads, source integration, synchronization and native settings
+originate from LX Music Desktop.
+
+Modifications in this distribution include the Vue music-archive interface,
+binding the RhineLabUI scene to LX playlists and playback data, music-driven
+visuals, per-day local notes, theme and window integration, isolated user data,
+the separate package identity, and disabling the upstream automatic updater.
+RhineLabUI scene and opening code have been adapted for Electron and LX; its
+Wallpaper Engine host, system-media bridge and system-audio capture are absent.
+These changes do not claim authorship of either upstream project.
+
+Third-party exclusions: the upstream MIT license does not grant rights to
+Arknights / Rhine Lab names, marks, original visual designs, original PV,
+sampled original audio, or independent fonts and dependencies. Rights remain
+with the respective owners. Attribution is not a substitute for authorization.
+No affiliation with or endorsement by those rights holders is claimed.
+
+See THIRD_PARTY_NOTICES.md and licenses/THIRD_PARTY_NOTICES.md for the source
+records, asset scope and additional notices. This NOTICE is informational; it
+does not amend any upstream license or grant additional third-party rights.

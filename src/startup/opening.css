@@ -1,0 +1,177 @@
+/* Folia-RhineLab opening sequence styles: light/dark adaptive, seamless full-bleed, refined typography. */
+.opening{
+  --boot-bg-1:#efece6;
+  --boot-bg-2:#e7e3dc;
+  --boot-bg-3:#e2ddd5;
+  --boot-ink:#242822;
+  --boot-muted:rgba(36,40,34,.58);
+  --boot-subtle:rgba(36,40,34,.36);
+  --boot-line:rgba(36,40,34,.14);
+  --boot-accent:#c9621d;
+  --boot-light-arc:rgba(255,253,249,.82);
+  --boot-curve:rgba(255,255,255,.55);
+  --boot-card:rgba(250,248,243,.72);
+  z-index:12;
+  background:radial-gradient(ellipse at 50% 46%,var(--boot-bg-1) 0%,var(--boot-bg-2) 68%,var(--boot-bg-3) 100%);
+  color:var(--boot-ink);
+  will-change:opacity
+}
+.lab.night .opening{
+  --boot-bg-1:#1e2320;
+  --boot-bg-2:#171b19;
+  --boot-bg-3:#121614;
+  --boot-ink:#ecefe9;
+  --boot-muted:rgba(236,239,233,.6);
+  --boot-subtle:rgba(236,239,233,.36);
+  --boot-line:rgba(236,239,233,.14);
+  --boot-accent:#f2a35e;
+  --boot-light-arc:rgba(242,163,94,.42);
+  --boot-curve:rgba(236,239,233,.07);
+  --boot-card:rgba(28,33,30,.72)
+}
+.opening-bg{
+  position:absolute;inset:-6%;width:112%;height:112%;
+  pointer-events:none;opacity:.42;will-change:transform
+}
+.opening-bg svg{width:100%;height:100%;display:block}
+.opening-bg g{stroke:var(--boot-curve)}
+
+.rhine-startup-stage{
+  position:absolute;left:50%;top:50%;
+  width:1920px;height:1080px;
+  pointer-events:none;
+  font-family:var(--brand-font);
+  transform-origin:center center;
+  will-change:transform
+}
+.rhine-startup-stage .boot{position:absolute;inset:0;width:1920px;height:1080px;pointer-events:none;z-index:3}
+.rhine-startup-stage .boot *,.rhine-startup-stage .brand,.rhine-startup-stage .powered{transition:none;animation:none}
+
+.rhine-startup-stage .brand{
+  position:absolute;left:76px;top:72px;z-index:5;
+  line-height:1.15;user-select:none;white-space:nowrap
+}
+.rhine-startup-stage .brand h1{
+  font-size:32px;letter-spacing:.14em;line-height:1.1;margin:0;
+  font-weight:540;color:var(--boot-ink)
+}
+.rhine-startup-stage .brand>div{
+  margin-top:6px;font:400 13px/1.3 var(--code);
+  letter-spacing:.26em;color:var(--boot-muted)
+}
+.rhine-startup-stage .brand p{
+  margin:10px 0 0;font:400 12px/1.2 var(--code);
+  letter-spacing:.22em;color:var(--boot-subtle);
+  display:flex;align-items:center;gap:12px
+}
+.rhine-startup-stage .brand p span{
+  color:var(--boot-accent);font-weight:500
+}
+
+.rhine-startup-stage .powered{
+  position:absolute;right:76px;bottom:76px;z-index:5;
+  font:400 13px/1 var(--code);letter-spacing:.2em;
+  color:var(--boot-muted);
+  display:flex;align-items:center;gap:8px
+}
+.rhine-startup-stage .powered b{font-weight:520;color:var(--boot-ink)}
+.rhine-startup-stage .powered i{
+  height:2px;width:24px;border-radius:2px;
+  background:var(--boot-accent);display:inline-block;margin-left:6px
+}
+
+.rhine-startup-stage .boot-logo{
+  position:absolute;width:264px;height:158px;left:50%;top:48%;
+  opacity:0;color:var(--boot-ink);
+  transform:translate(-50%,-50%)
+}
+.rhine-startup-stage .boot-logo svg{width:100%;height:100%;overflow:visible}
+.rhine-startup-stage .boot-logo svg text{fill:var(--boot-muted);font-weight:500}
+.rhine-startup-stage .boot-sub{
+  position:absolute;left:50%;top:calc(48% + 108px);
+  font:400 12.5px/1 var(--code);letter-spacing:.36em;
+  color:var(--boot-muted);white-space:nowrap;opacity:0;
+  transform:translate(-50%,0)
+}
+
+.rhine-startup-stage .scan{
+  position:absolute;inset:0;width:1920px;height:1080px;
+  opacity:0
+}
+.rhine-startup-stage .scan svg{width:100%;height:100%}
+.rhine-startup-stage .scan>span{
+  position:absolute;inset:0;
+  display:flex;align-items:center;justify-content:center;
+  font:400 20px/1 var(--code);
+  color:var(--boot-ink);white-space:nowrap
+}
+
+/* Welcome showcase */
+.rhine-startup-stage .welcome{
+  position:absolute;left:50%;top:312px;width:720px;margin-left:-360px;
+  text-align:center;opacity:0;
+  display:flex;flex-direction:column;align-items:center
+}
+.rhine-startup-stage .welcome-heading{
+  font:400 15px/1 var(--code);letter-spacing:.44em;
+  color:var(--boot-muted);margin-bottom:20px;white-space:nowrap
+}
+.rhine-startup-stage .welcome-company{
+  position:relative;display:inline-grid;place-items:center;
+  padding:4px 12px 14px
+}
+.rhine-startup-stage .welcome-company strong{
+  display:block;
+  font:500 60px/1.08 var(--brand-font);
+  letter-spacing:.24em;padding-left:.24em;
+  white-space:nowrap;color:var(--boot-ink)
+}
+.rhine-startup-stage .welcome-rule{
+  position:absolute;left:14%;right:14%;bottom:0;height:2px;
+  border-radius:2px;background:var(--boot-accent);
+  transform:scaleX(0);transform-origin:center center
+}
+.rhine-startup-stage .welcome-database{
+  margin-top:20px;
+  font:400 14px/1.2 var(--code);letter-spacing:.28em;
+  color:var(--boot-muted);white-space:nowrap
+}
+.rhine-startup-stage .welcome-logo{
+  width:136px;height:81px;margin-top:34px;
+  color:var(--boot-ink);opacity:0
+}
+.rhine-startup-stage .welcome-logo svg{width:100%;height:100%}
+.rhine-startup-stage .welcome-logo svg text{fill:var(--boot-muted)}
+
+.rhine-startup-stage .welcome-media{
+  margin-top:36px;min-width:340px;max-width:520px;
+  display:flex;align-items:center;gap:16px;
+  padding:12px 18px 12px 12px;
+  border-radius:12px;
+  background:var(--boot-card);
+  border:1px solid var(--boot-line);
+  box-shadow:0 14px 36px -16px rgba(20,18,14,.18);
+  text-align:left;opacity:0
+}
+.rhine-startup-stage .welcome-media[data-active="false"]{display:none}
+.rhine-startup-stage .welcome-media-cover{
+  position:relative;width:54px;height:54px;flex:none;
+  border-radius:8px;overflow:hidden;
+  display:grid;place-items:center;
+  background:var(--boot-line);color:var(--boot-muted);
+  font:400 12px/1 var(--code);letter-spacing:.12em;
+  border:1px solid var(--boot-line)
+}
+.rhine-startup-stage .welcome-media-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:opacity .35s ease}
+.rhine-startup-stage .welcome-media-copy{min-width:0;display:flex;flex-direction:column;gap:4px}
+.rhine-startup-stage .welcome-media-copy small{
+  font:400 10px/1 var(--code);letter-spacing:.2em;color:var(--boot-accent)
+}
+.rhine-startup-stage .welcome-media-copy strong{
+  display:block;font:480 18px/1.2 var(--heading);letter-spacing:.02em;
+  color:var(--boot-ink);overflow:hidden;white-space:nowrap;text-overflow:ellipsis
+}
+.rhine-startup-stage .welcome-media-copy em{
+  font:400 13px/1.2 var(--body);font-style:normal;
+  color:var(--boot-muted);overflow:hidden;white-space:nowrap;text-overflow:ellipsis
+}

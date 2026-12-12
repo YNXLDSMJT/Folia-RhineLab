@@ -1,0 +1,6 @@
+.rhine-scene .rhine-inspection-marks { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; opacity: 0; color: #24221f; fill: currentColor; overflow: hidden; }
+.rhine-scene .rhine-inspection-lines { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: butt; stroke-linejoin: miter; filter: none; }
+.rhine-scene .rhine-inspection-point { fill: currentColor; }
+.rhine-scene .rhine-inspection-text { position: absolute; z-index: 2; left: 62.604167%; top: 46.203704%; max-width: 36%; font-size: calc(23px * var(--rhine-inspection-scale, 1)); font-weight: 600; line-height: 1.4; color: #24221f; opacity: 0; pointer-events: none; user-select: none; }
+.rhine-scene .rhine-inspection-text strong { display: block; font-size: calc(30px * var(--rhine-inspection-scale, 1)); margin-top: calc(16px * var(--rhine-inspection-scale, 1)); }
+.rhine-scene.is-dark .rhine-inspection-marks, .rhine-scene.is-dark .rhine-inspection-text { color: #e0e3dc; }
