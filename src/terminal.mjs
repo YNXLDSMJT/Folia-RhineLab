@@ -7,11 +7,24 @@ import {fullMotion,reducedMotion} from './scene/motion-preferences'
 import {qualityPresets} from './scene/render-quality'
 import {ModelViewer} from './scene/model-viewer'
 import {InspectionOverlay} from './inspection-overlay'
+import {DocumentDecryption} from './document-decryption'
+import {RollingText} from './rolling-text'
 import {welcomeOpacity} from './startup/arrival.mjs'
 import {BootSequence,BOOT_DURATION} from './startup/boot'
 import {openingMarkup} from './startup/markup'
-import {logo} from './scene/brand'
-import {readQueue,collections,key,playItem,localSignals} from './queue.mjs'
+import {
+  logo,
+  HAS_OFFICIAL_FAN_MARK,
+  OFFICIAL_FAN_NOTICE,
+  normalizeCustomLogo,
+  resolveLogoPreset,
+  renderBrandMarkMarkup,
+  renderLabelMarkDataUrl,
+  sanitizeCustomSvg,
+  validateCustomPngDataUrl,
+  isPngMagicBytes,
+} from './scene/brand'
+import {readQueue,collections,key,playItem,localSignals,safeCover} from './queue.mjs'
 import {
   CURATED_PALETTE,
   EQ_PRESETS,
@@ -23,6 +36,7 @@ import {
 } from './personalize.mjs'
 import styles from './terminal.css'
 import inspectionStyle from './inspection-overlay.css'
+import decryptionStyle from './document-decryption.css'
 import viewerStyle from './viewer.css'
 import bootStyle from './startup/opening.css'
 
@@ -33,6 +47,7 @@ const ico={
   sun:`<svg class="ico ico-sun" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="2.8"/><path d="M8 2.1v1.4M8 12.5v1.4M2.1 8h1.4M12.5 8h1.4M3.8 3.8l1 1M11.2 11.2l1 1M12.2 3.8l-1 1M4.8 11.2l-1 1"/></svg>`,
   sliders:`<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.4 4.5h11.2M2.4 8h11.2M2.4 11.5h11.2"/><circle cx="5.6" cy="4.5" r="1.35" fill="var(--bg)"/><circle cx="10.4" cy="8" r="1.35" fill="var(--bg)"/><circle cx="6.8" cy="11.5" r="1.35" fill="var(--bg)"/></svg>`,
   arrowUpRight:`<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.8 11.2 11.2 4.8M6.2 4.8h5v5"/></svg>`,
+  arrowRight:`<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.2 8h9.6M9.2 4.6 12.8 8l-3.6 3.4"/></svg>`,
   arrowLeft:`<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.2 8H3.8M7.2 4.6 3.8 8l3.4 3.4"/></svg>`,
   up:`<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 12.4V3.6M4.6 7 8 3.6 11.4 7"/></svg>`,
   down:`<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3.6v8.8M4.6 9 8 12.4 11.4 9"/></svg>`,
@@ -62,7 +77,7 @@ const eqPresetMarkup = [
 ].join('')
 
 const template=`
-<style>${bootStyle}\n${inspectionStyle}\n${viewerStyle}\n${styles}</style>
+<style>${bootStyle}\n${inspectionStyle}\n${decryptionStyle}\n${viewerStyle}\n${styles}</style>
 <section class="lab" style="visibility:hidden" tabindex="-1" aria-label="莱茵生命音乐档案">
 <div class="rhine-scene" tabindex="0" aria-label="上下翻阅曲目，左右切换专辑，回车播放">
 <svg class="rhine-inspection-marks" preserveAspectRatio="none"><path class="rhine-inspection-lines"/><g/><circle class="rhine-inspection-point" r="1.8"/></svg>
@@ -70,16 +85,18 @@ const template=`
 <div class="mood-veil" aria-hidden="true"></div>
 <div class="hud">
 <header class="top">
-<button id="brand" title="重播启动动画">${logo}<span>RHINE LAB<small>ACOUSTIC ARCHIVE</small></span></button>
+<button id="brand" title="重播启动动画"><span id="brand-mark-slot" class="brand-mark-slot">${logo}</span><span class="brand-card">RHINE LAB<small>ACOUSTIC ARCHIVE</small></span><span class="brand-pv" aria-hidden="true"><strong>RHINE LAB</strong><small>SYNTHESIZE INFORMATION</small><em>ANALYSIS <b>OS</b></em></span></button>
 <div class="tools-wrap">
 <div class="tools" role="toolbar" aria-label="档案操作">
-<button id="find" class="tool-btn" title="检索播放队列或全网搜歌 (/)">${ico.search}<span>检索</span><kbd>/</kbd></button>
+<button id="find" class="tool-btn" title="检索播放队列或全网搜歌 (/)">${ico.search}<span class="tool-copy"><em class="pv-kicker">INDEX</em><span>检索</span></span><kbd>/</kbd></button>
+<span class="tool-sep pv-only-tool" aria-hidden="true"></span>
+<button id="pv-lyric-btn" class="tool-btn pv-only-tool" title="展开同步歌词">${ico.stage}<span class="tool-copy"><em class="pv-kicker">LYRICS</em><span>歌词</span></span></button>
 <span class="tool-sep" aria-hidden="true"></span>
-<button id="eq-btn" class="tool-btn" aria-expanded="false" aria-controls="eq-panel" title="声学调音台与单曲音效记忆">${ico.eq}<span>声学</span></button>
+<button id="eq-btn" class="tool-btn" aria-expanded="false" aria-controls="eq-panel" title="声学调音台与单曲音效记忆">${ico.eq}<span class="tool-copy"><em class="pv-kicker">ACOUSTIC</em><span>声学</span></span></button>
 <span class="tool-sep" aria-hidden="true"></span>
-<button id="theme" class="tool-btn" title="切换明暗外观">${ico.moon}${ico.sun}<span class="theme-label">暗色</span></button>
+<button id="theme" class="tool-btn" title="切换明暗外观">${ico.moon}${ico.sun}<span class="tool-copy"><em class="pv-kicker">THEME</em><span class="theme-label">暗色</span></span></button>
 <span class="tool-sep" aria-hidden="true"></span>
-<button id="settings-btn" class="tool-btn" aria-expanded="false" aria-controls="settings-panel" title="显示与个性化偏好">${ico.sliders}<span>显示</span></button>
+<button id="settings-btn" class="tool-btn" aria-expanded="false" aria-controls="settings-panel" title="显示与个性化偏好">${ico.sliders}<span class="tool-copy"><em class="pv-kicker">DISPLAY</em><span>显示</span></span></button>
 </div>
 <div id="eq-panel" class="popover-panel eq-panel" data-open="false" inert role="dialog" aria-label="莱茵声学调音台">
 <div class="pref-head"><span>声学调音台</span><small id="eq-state-tag">ACOUSTIC EQ</small></div>
@@ -93,10 +110,42 @@ const template=`
 </div>
 <div id="settings-panel" class="popover-panel settings-panel" data-open="false" inert role="dialog" aria-label="显示与个性化偏好">
 <div class="pref-group">
-<div class="pref-head"><span>色彩意境</span><small>AI MOOD COLOR</small></div>
-<div class="pref-seg cols-2" role="group" aria-label="色彩意境">
-<button type="button" data-pref="adaptiveColor" data-value="on">一歌一色</button>
-<button type="button" data-pref="adaptiveColor" data-value="off">经典莱茵橙</button>
+<div class="pref-head"><span>界面风格</span><small>INTERFACE STYLE</small></div>
+<div class="pref-seg cols-2" role="group" aria-label="界面风格">
+<button type="button" data-pref="uiStyle" data-value="pv">PV 原版</button>
+<button type="button" data-pref="uiStyle" data-value="card">音乐卡片</button>
+</div>
+</div>
+<div class="pref-group">
+<div class="pref-head"><span>终端标志</span><small>TERMINAL MARK</small></div>
+<div class="pref-seg ${HAS_OFFICIAL_FAN_MARK?'cols-4':'cols-3'}" role="group" aria-label="终端标志">
+<button type="button" data-pref="logoPreset" data-value="default">默认</button>
+${HAS_OFFICIAL_FAN_MARK?'<button type="button" data-pref="logoPreset" data-value="original">原作风格</button>':''}
+<button type="button" data-pref="logoPreset" data-value="minimal">极简风格</button>
+<button type="button" data-pref="logoPreset" data-value="custom">自定义</button>
+</div>
+<div class="logo-card">
+<div class="logo-preview" id="logo-preview" aria-label="当前终端标志预览"></div>
+<div class="logo-meta">
+<div class="logo-meta-title" id="logo-meta-title">默认 · 莱茵示波</div>
+<div class="logo-meta-sub" id="logo-meta-sub">原创几何标志 · 深浅色自适应</div>
+<div class="logo-custom-bar" id="logo-custom-bar" hidden>
+<input type="file" id="logo-file" accept=".svg,.png,image/svg+xml,image/png" hidden>
+<button type="button" id="logo-import" class="logo-btn">导入 SVG/PNG</button>
+<button type="button" id="logo-reset" class="logo-btn ghost">恢复默认</button>
+</div>
+<div class="logo-preview-bar">
+<button type="button" id="logo-replay" class="logo-link">预览开场绘制 ↗</button>
+</div>
+</div>
+</div>
+<p class="logo-notice" id="logo-notice" hidden></p>
+</div>
+<div class="pref-group">
+<div class="pref-head"><span>边缘质感</span><small>ANTIALIASING</small></div>
+<div class="pref-seg cols-2" role="group" aria-label="边缘质感">
+<button type="button" data-pref="aaStyle" data-value="crisp">高清锐利</button>
+<button type="button" data-pref="aaStyle" data-value="soft">柔和抗锯齿</button>
 </div>
 </div>
 <div class="pref-group">
@@ -118,9 +167,9 @@ const template=`
 <div class="pref-head"><span>渲染画质</span><small>QUALITY</small></div>
 <div class="pref-seg cols-4" role="group" aria-label="渲染画质">
 <button type="button" data-pref="quality" data-value="performance">流畅<em>1×</em></button>
-<button type="button" data-pref="quality" data-value="original">均衡<em>1.25×</em></button>
-<button type="button" data-pref="quality" data-value="high">高清<em>1.5×</em></button>
-<button type="button" data-pref="quality" data-value="ultra">极致<em>2×</em></button>
+<button type="button" data-pref="quality" data-value="original">均衡<em>1.5×</em></button>
+<button type="button" data-pref="quality" data-value="high">高清<em>2×</em></button>
+<button type="button" data-pref="quality" data-value="ultra">极致<em>3×</em></button>
 </div>
 </div>
 <div class="pref-group">
@@ -166,10 +215,6 @@ const template=`
 <span class="vault-label">专属色卡</span>
 <div class="swatches" id="swatches" role="group" aria-label="单曲专属色卡">${swatchMarkup}</div>
 </div>
-<div class="vault-row note-row">
-<span class="vault-label">私人备注</span>
-<input type="text" id="song-note" placeholder="写一句属于这首歌的心情或档案备注…" maxlength="200">
-</div>
 <div class="vault-row eq-row" id="dossier-eq-row">
 <span class="vault-label">单曲音效</span>
 <span class="vault-eq-val" id="dossier-eq-val">跟随全局声学</span>
@@ -179,7 +224,39 @@ const template=`
 <div class="actions"><button id="collapse">${ico.arrowLeft}<span>归档</span></button><button id="study"><span>360° 拆解</span></button><button id="dossier-stage">${ico.stage}<span>歌词舞台</span></button><button class="primary" id="listen">${ico.play}<span>播放</span></button></div>
 </section>
 <nav class="step"><button id="up" aria-label="上一份档案">${ico.up}</button><span id="counter"></span><button id="down" aria-label="下一份档案">${ico.down}</button></nav>
-<div class="empty" hidden><small>NO RECORDS　 /　 00</small><h2>播放队列为空</h2><p>在 Folia 播放一首歌，或按 <kbd>/</kbd> 切换「全网发现」直接搜歌点播。</p></div>
+<section class="pv-focus" aria-label="档案焦点">
+<div class="pv-crumb"><span>INTERNAL DATABASE</span><i>/</i><em id="pv-lane"></em></div>
+<div class="pv-file-row"><span class="pv-file-prefix">FILE NUMBER:</span><strong id="pv-number"></strong></div>
+<div class="pv-rule" aria-hidden="true"><i class="pv-sq"></i><span></span><small>REFERENCE AREA</small></div>
+<div class="pv-meta"><h2 id="pv-title"></h2><p id="pv-artist"></p></div>
+<div class="pv-actions">
+<button type="button" id="pv-access"><span>ACCESS FILE</span>${ico.arrowRight}</button>
+<button type="button" id="pv-play" class="pv-play-btn">${ico.play}<span>PLAY</span></button>
+</div>
+</section>
+<div class="pv-counter" aria-label="当前档案计数">
+<small>ARCHIVE / SELECT</small>
+<div class="pv-count-num"><b id="pv-idx"></b><span>/</span><em id="pv-total"></em></div>
+</div>
+<nav class="pv-nav" aria-label="工作台导航">
+<div class="pv-row-nav">
+<button type="button" id="pv-up" aria-label="上一首">${ico.up}</button>
+<div class="pv-ticks" id="pv-ticks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<button type="button" id="pv-down" aria-label="下一首">${ico.down}</button>
+</div>
+<div class="pv-col-nav">
+<button type="button" id="pv-col-prev" aria-label="上一列">${ico.arrowLeft}</button>
+<div class="pv-col-label"><small id="pv-col-num">COLUMN 01 / 01</small><span id="pv-col-name"></span></div>
+<button type="button" id="pv-col-next" aria-label="下一列">${ico.arrowRight}</button>
+</div>
+</nav>
+<div class="pv-powered" aria-hidden="true">POWERED BY <b>RHINE LAB</b><i></i></div>
+<div class="pv-detail-left" hidden>
+<div class="pv-detail-no" id="pv-detail-no">NO.0001</div>
+<small>INTERNAL DATABASE</small>
+<button type="button" id="pv-study"><span>360° 查看完整模型</span>${ico.arrowUpRight}</button>
+</div>
+<div class="empty" hidden><small>NO RECORDS　 /　 00</small><h2>播放队列为空</h2><p id="empty-hint">在 Folia 播放一首歌，或按 <kbd>/</kbd> 切换「全网发现」直接搜歌点播。</p></div>
 <div class="status" role="status">正在装配三维档案…</div>
 <footer class="transport">
 <div class="now-wrap"><button id="now" title="定位正在播放的歌曲"></button><div class="eq-viz" id="eq-viz" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
@@ -233,7 +310,7 @@ export async function start(root,f,signal,prefs){
   const lab=$('.lab'),host=$('.rhine-scene'), drawer=$('.drawer'), backdrop=$('.drawer-backdrop'), input=$('#drawer-input'), results=$('#results')
   const settingsPanel=$('#settings-panel'), settingsBtn=$('#settings-btn'), eqPanel=$('#eq-panel'), eqBtn=$('#eq-btn'), toolsWrap=$('.tools-wrap')
   const eqVizBars=[...$$('#eq-viz i')], barHit=$('#bar-hit'), barFill=$('#bar-fill'), barThumb=$('#bar-thumb'), barTip=$('#bar-tip')
-  const volInput=$('#vol'), muteBtn=$('#mute'), loopBtn=$('#loop'), noteInput=$('#song-note')
+  const volInput=$('#vol'), muteBtn=$('#mute'), loopBtn=$('#loop')
   const launchVeil=$('#launch-veil'), launchGlow=$('#launch-glow'), launchCaption=$('#launch-caption'), launchCover=$('#launch-cover')
   const listen=(el,event,fn)=>el.addEventListener(event,fn,{signal})
   const click=(id,fn)=>listen($('#'+id),'click',fn)
@@ -244,28 +321,44 @@ export async function start(root,f,signal,prefs){
   await vault.load(prefs)
   if(signal.aborted) return
 
-  let frame=0,last=0,tick=0,ready=false,viewer,observer,scene,timeout,refreshTimer,hudTimer,omniTimer,omniAbort,launchTimer,artTimer
+  let frame=0,last=0,tick=0,ready=false,viewer,observer,scene,timeout,refreshTimer,hudTimer,omniTimer,omniAbort,omniReqId=0,launchTimer,artTimer
   let selected=0,snapshot={items:[],currentIndex:-1},detail=false,mode='',searchTab='queue',omniProvider=''
   let openPopover='',lines=[],line=-1,boot,bootStart=0,arrivalTime=-1,entryTarget=null,previousSong,nowIndex=-1,stageScale=1
   let currentDuration=0,seeking=false,seekRatio=0,aiTheme=null,eqState=null,eqDraft=null,volTimer=0,lastAutoEqKey=''
-  let launchState=null,lastMoodCss='',wasGliding=false,glideUiDirty=false
+  let launchState=null,lastMoodCss='',wasGliding=false,glideUiDirty=false,leftForPlayer=false,wasHiddenBox=false,playerFlagTimer=0,returnFrame=0
   let store
   try {store=f.internals?.stores?.playback} catch {}
   const raw=()=>store?.getState()??{}
   const catalog=new ArchiveCatalog(), envelope=new SpectrumEnvelope(), samples=new Float32Array(128)
   const track=()=>catalog.records[selected]?.track
+  const trackCover=t=>t?.coverUrl || (t?.item.index===nowIndex?safeCover(raw().cachedCoverUrl):'') || ''
+  if(!f.omni?.searchSongs) text('#empty-hint','在 Folia 播放或添加歌曲到当前队列后，档案阵列会自动展开。')
   const activeKey=()=>songKey(track()?.item?.song||track())
   const playingKey=()=>{
     const s=pb.getState()?.song
     return s?songKey(s):''
   }
   const scan=new InspectionOverlay({host,marks:$('svg.rhine-inspection-marks'),lines:$('.rhine-inspection-lines'),corners:$('.rhine-inspection-marks g'),point:$('.rhine-inspection-point'),label:$('.rhine-inspection-text'),labelValue:$('.rhine-inspection-text strong')})
+  const docDecrypt=new DocumentDecryption()
+  const rollers={
+    number:new RollingText($('#number')),
+    counter:new RollingText($('#counter')),
+    title:new RollingText($('#title')),
+    artist:new RollingText($('#artist')),
+    pvNumber:new RollingText($('#pv-number')),
+    pvTitle:new RollingText($('#pv-title')),
+    pvArtist:new RollingText($('#pv-artist')),
+    pvIdx:new RollingText($('#pv-idx')),
+  }
   const clean=[]
   signal.addEventListener('abort',()=>{
-    clearTimeout(timeout);clearTimeout(refreshTimer);clearTimeout(hudTimer);clearTimeout(omniTimer);clearTimeout(volTimer);clearTimeout(launchTimer);clearTimeout(artTimer)
+    clearTimeout(timeout);clearTimeout(refreshTimer);clearTimeout(hudTimer);clearTimeout(omniTimer);clearTimeout(volTimer);clearTimeout(launchTimer);clearTimeout(artTimer);clearTimeout(playerFlagTimer)
+    cancelAnimationFrame(returnFrame)
     omniAbort?.abort();vault.dispose();cancelAnimationFrame(frame)
     observer?.disconnect()
     for(const off of clean) off?.()
+    Object.values(rollers).forEach(r=>r.dispose())
+    docDecrypt.clear()
     viewer?.dispose();scan.dispose();scene?.dispose()
   },{once:true})
   const signals=await localSignals(f)
@@ -293,14 +386,136 @@ export async function start(root,f,signal,prefs){
     else delete lab.dataset.popover
     if(openPopover==='eq') renderEq()
   }
+  function currentLogoConfig(){
+    const custom=normalizeCustomLogo(vault.getCustomLogo())
+    const preset=resolveLogoPreset(prefs.logoPreset,custom)
+    return {preset,custom}
+  }
+  function applyLogoUI(){
+    const cfg=currentLogoConfig()
+    const markSlot=$('#brand-mark-slot')
+    if(markSlot) markSlot.innerHTML=renderBrandMarkMarkup(cfg,{withCaption:true})
+    const preview=$('#logo-preview')
+    if(preview) preview.innerHTML=renderBrandMarkMarkup(cfg,{withCaption:false,ariaLabel:'终端标志预览'})
+    const customBar=$('#logo-custom-bar')
+    const notice=$('#logo-notice')
+    const importBtn=$('#logo-import')
+    const isCustomTab=prefs.logoPreset==='custom'
+    if(customBar) customBar.hidden=!isCustomTab
+    if(importBtn) importBtn.textContent=cfg.custom?'替换 SVG/PNG':'导入 SVG/PNG'
+    const titles={
+      default:'默认 · 莱茵示波',
+      original:'原作风格 · 莱茵生命',
+      minimal:'极简风格 · 光学双环',
+      custom:cfg.custom?('自定义 · '+cfg.custom.name):'自定义 · 尚未导入素材',
+    }
+    const subs={
+      default:'原创双六边形示波器 · 笔画绘制动画',
+      original:'非官方同人预设 · 还原 PV 笔画绘制',
+      minimal:'原创几何双环十字 · 笔画绘制动画',
+      custom:cfg.custom
+        ?(cfg.custom.kind==='svg'?'本地安全 SVG · 笔画绘制动画':'本地安全 PNG · 柔和渐显动画')
+        :'仅本地保存 · 自动剥离脚本与外部引用',
+    }
+    const shownKey=isCustomTab?'custom':cfg.preset
+    text('#logo-meta-title',titles[shownKey]||titles.default)
+    text('#logo-meta-sub',subs[shownKey]||subs.default)
+    if(notice){
+      if(cfg.preset==='original'&&OFFICIAL_FAN_NOTICE){
+        notice.hidden=false
+        notice.textContent=OFFICIAL_FAN_NOTICE
+      }else if(isCustomTab&&!cfg.custom){
+        notice.hidden=false
+        notice.textContent='请点击上方按钮导入本地 SVG 或 PNG，未导入前暂显示默认标志。'
+      }else{
+        notice.hidden=true
+        notice.textContent=''
+      }
+    }
+    scene?.setLogoMark(renderLabelMarkDataUrl(cfg))
+  }
+  async function importLogoFile(file){
+    if(!file) return
+    const name=String(file.name||'custom-logo').slice(0,80)
+    const lower=name.toLowerCase()
+    const isSvg=file.type==='image/svg+xml'||lower.endsWith('.svg')
+    const isPng=file.type==='image/png'||lower.endsWith('.png')
+    if(!isSvg&&!isPng){
+      message('仅支持导入本地 SVG 或 PNG 文件',2800)
+      return
+    }
+    try{
+      if(isSvg){
+        const raw=await file.text()
+        if(signal.aborted) return
+        const cleaned=sanitizeCustomSvg(raw)
+        if(!cleaned.ok){
+          message('SVG 导入失败 · '+cleaned.reason,3600)
+          return
+        }
+        vault.setCustomLogo({kind:'svg',data:cleaned.svg,name,viewBox:cleaned.viewBox})
+        prefs.logoPreset='custom'
+        vault.savePrefs(prefs)
+        syncPrefButtons()
+        applyLogoUI()
+        message('已导入自定义 SVG 标志 · '+name,2400)
+        return
+      }
+      const buf=new Uint8Array(await file.arrayBuffer())
+      if(signal.aborted) return
+      if(!isPngMagicBytes(buf)){
+        message('PNG 文件头校验失败，请确认是有效的 PNG 图片',3200)
+        return
+      }
+      const blob=new Blob([buf],{type:'image/png'})
+      const objUrl=URL.createObjectURL(blob)
+      try{
+        const img=await new Promise((resolve,reject)=>{
+          const el=new Image()
+          el.onload=()=>resolve(el)
+          el.onerror=()=>reject(new Error('图片解码失败'))
+          el.src=objUrl
+        })
+        if(signal.aborted) return
+        const maxSide=512
+        const scale=Math.min(1,maxSide/Math.max(1,img.naturalWidth,img.naturalHeight))
+        const w=Math.max(1,Math.round(img.naturalWidth*scale))
+        const h=Math.max(1,Math.round(img.naturalHeight*scale))
+        const canvas=document.createElement('canvas')
+        canvas.width=w;canvas.height=h
+        const ctx=canvas.getContext('2d')
+        ctx.clearRect(0,0,w,h)
+        ctx.drawImage(img,0,0,w,h)
+        const encoded=canvas.toDataURL('image/png')
+        const checked=validateCustomPngDataUrl(encoded)
+        if(!checked.ok){
+          message('PNG 导入失败 · '+checked.reason,3400)
+          return
+        }
+        vault.setCustomLogo({kind:'png',data:checked.dataUrl,name})
+        prefs.logoPreset='custom'
+        vault.savePrefs(prefs)
+        syncPrefButtons()
+        applyLogoUI()
+        message('已导入自定义 PNG 标志 · '+name,2400)
+      }finally{
+        URL.revokeObjectURL(objUrl)
+      }
+    }catch(err){
+      if(signal.aborted) return
+      message('自定义标志导入失败 · '+(err?.message||'读取异常'),3200)
+    }
+  }
   function syncPrefButtons(){
     const values={
+      uiStyle:prefs.uiStyle==='card'?'card':'pv',
+      logoPreset:['default','original','minimal','custom'].includes(prefs.logoPreset)?prefs.logoPreset:'default',
       typeface:prefs.typeface||'lab',
       quality:prefs.quality||'high',
+      aaStyle:prefs.aaStyle==='soft'?'soft':'crisp',
       entrance:prefs.entrance||'sea',
       rhythm:prefs.rhythm||'wave',
       ambient:prefs.ambient===false?'off':'on',
-      adaptiveColor:prefs.adaptiveColor===false?'off':'on',
       spineLyric:prefs.spineLyric===true?'on':'off',
     }
     for(const btn of $$('[data-pref]')){
@@ -313,7 +528,7 @@ export async function start(root,f,signal,prefs){
     scene?.setMotion(reduced?reducedMotion():{...fullMotion(),idleWave:ambient,pointerParallax:ambient})
   }
 
-  // ---- AI Mood Theme & Per-Song Accent Adaptation ----
+  // ---- Classic Rhine Blue Accent & Per-Song Vault ----
   function readHostTheme(){
     try { aiTheme=f.theme?.getCurrent?.()||null } catch { aiTheme=null }
     applyMoodAndVaultUI()
@@ -327,7 +542,7 @@ export async function start(root,f,signal,prefs){
     const mood=resolveMoodAccent({
       customAccent:saved.accent,
       aiTheme:liveTheme||aiTheme,
-      adaptive:prefs.adaptiveColor!==false,
+      adaptive:false,
       dark:!!prefs.dark,
     })
     const moodCss=mood.accent+'|'+mood.soft+'|'+mood.glow
@@ -340,18 +555,18 @@ export async function start(root,f,signal,prefs){
       viewer?.setAccentColor(mood.accent)
     }
 
-    // Selected card compact mood chip (AI theme name or personal note badge)
+    // Selected card compact mood chip (AI theme name or per-song EQ badge)
     const chip=$('#mood-chip')
     const hasAi=!!(liveTheme?.name && liveTheme.name!=='Default')
-    const hasPersonal=!!(saved.note||saved.eqPreset)
+    const hasPersonal=!!saved.eqPreset
     if(t && (hasAi || hasPersonal)){
       chip.hidden=false
       const info=intensityInfo(liveTheme?.animationIntensity)
-      const label=hasAi?liveTheme.name:(saved.note.slice(0,18)+(saved.note.length>18?'…':''))
-      const meta=hasAi?(liveTheme.provider?'AI · '+info.label.split(' · ')[0]:info.label.split(' · ')[0]):(saved.eqPreset?('EQ · '+(EQ_LABELS[saved.eqPreset]||saved.eqPreset)):'私人典藏')
+      const label=hasAi?liveTheme.name:(EQ_LABELS[saved.eqPreset]||saved.eqPreset)
+      const meta=hasAi?(liveTheme.provider?'AI · '+info.label.split(' · ')[0]:info.label.split(' · ')[0]):'单曲音效'
       text('#mood-name',label)
       text('#mood-meta',meta)
-      chip.title=liveTheme?.description||saved.note||label
+      chip.title=liveTheme?.description||label
       const icoSlot=$('#mood-ico')
       const iconName=liveTheme?.lyricsIcons?.[0]
       if(iconName && f.ui?.icon && icoSlot.dataset.icon!==iconName){
@@ -381,7 +596,6 @@ export async function start(root,f,signal,prefs){
     for(const sw of $$('#swatches .swatch')){
       sw.setAttribute('aria-pressed',String((sw.dataset.accent||'')===(saved.accent||'')))
     }
-    if(document.activeElement!==noteInput && noteInput.value!==saved.note) noteInput.value=saved.note
     const eqVal=saved.eqPreset?(EQ_LABELS[saved.eqPreset]||saved.eqPreset):'跟随全局声学'
     text('#dossier-eq-val',eqVal)
     $('#dossier-eq-clear').hidden=!saved.eqPreset
@@ -427,16 +641,21 @@ export async function start(root,f,signal,prefs){
         e.preventDefault()
         trackEl.setPointerCapture(e.pointerId)
         updateFromY(e.clientY)
-        const onMove=ev=>updateFromY(ev.clientY)
+        let active=true
+        const onMove=ev=>{if(active)updateFromY(ev.clientY)}
         const onUp=()=>{
+          if(!active) return
+          active=false
           trackEl.removeEventListener('pointermove',onMove)
           trackEl.removeEventListener('pointerup',onUp)
           trackEl.removeEventListener('pointercancel',onUp)
+          trackEl.removeEventListener('lostpointercapture',onUp)
           commitEqCurve()
         }
-        trackEl.addEventListener('pointermove',onMove)
-        trackEl.addEventListener('pointerup',onUp)
-        trackEl.addEventListener('pointercancel',onUp)
+        trackEl.addEventListener('pointermove',onMove,{signal})
+        trackEl.addEventListener('pointerup',onUp,{signal})
+        trackEl.addEventListener('pointercancel',onUp,{signal})
+        trackEl.addEventListener('lostpointercapture',onUp,{signal})
       })
       hostEl.append(col)
     })
@@ -450,7 +669,8 @@ export async function start(root,f,signal,prefs){
     fill.style.bottom=low+'%'
     fill.style.height=Math.max(1.5,high-low)+'%'
     knob.style.bottom=pct+'%'
-    col.querySelector('.eq-db').textContent=(db>0?'+':'')+db.toFixed(0)
+    const formatted=Number.isInteger(db)?db.toFixed(0):db.toFixed(1)
+    col.querySelector('.eq-db').textContent=(db>0?'+':'')+formatted
   }
   function commitEqCurve(){
     if(!eqDraft||!f.equalizer?.applyCurve) return
@@ -487,7 +707,13 @@ export async function start(root,f,signal,prefs){
       btn.setAttribute('aria-pressed',String(btn.dataset.eqMode===activeMode))
     }
     const saved=vault.getSong(activeKey())
-    text('#eq-bind-song span',saved.eqPreset?`已记忆 · ${EQ_LABELS[saved.eqPreset]||saved.eqPreset}`:'为此曲记住当前预设')
+    const bindBtn=$('#eq-bind-song')
+    const resetBtn=$('#eq-reset')
+    const hasEqApi=Boolean(f.equalizer?.setMode)
+    const isModCurve=eqState?.mode?.kind==='mod'
+    bindBtn.disabled=!activeKey()||!hasEqApi
+    resetBtn.disabled=!hasEqApi
+    text('#eq-bind-song span',isModCurve?'选择预设后可为此曲记忆':(saved.eqPreset?`已记忆 · ${EQ_LABELS[saved.eqPreset]||saved.eqPreset}`:'为此曲记住当前预设'))
   }
   function applySavedSongEq(k){
     if(!k || k===lastAutoEqKey || !f.equalizer?.setMode) return
@@ -504,6 +730,8 @@ export async function start(root,f,signal,prefs){
   // ---- Selection, Navigation & Detail Dossier ----
   function choose(index,nav){
     if(index<0||index>=catalog.records.length)return
+    const prevSelected=selected
+    const changed=index!==prevSelected
     selected=index
     scene?.select(index,nav)
     if(boot){
@@ -515,13 +743,39 @@ export async function start(root,f,signal,prefs){
     $('.empty').hidden=!empty
     $('.selected').hidden=empty||detail
     $('.step').hidden=empty
+    $('.pv-focus').hidden=empty||detail
+    $('.pv-counter').hidden=empty||detail
+    $('.pv-nav').hidden=empty||detail
+    $('.pv-detail-left').hidden=empty||!detail
     if(empty){expand(false);applyMoodAndVaultUI();return}
     const n=no(t.item.index)
+    const totalStr=String(snapshot.items.length).padStart(4,'0')
+    const colFiles=catalog.columnFiles(loc.lane)
+    const colPos=Math.max(0,colFiles.indexOf(index))
+    const colName=catalog.collections[loc.lane].name
     const gliding=Boolean(scene?.isGliding)
-    text('#number','RL / '+n)
-    text('#total','OF '+String(snapshot.items.length).padStart(4,'0'))
-    text('#lane',catalog.collections[loc.lane].name)
-    text('#counter',n);text('#title',t.title);text('#artist',t.artist)
+    const animateRoll=ready&&!boot&&!reduced&&!gliding&&changed
+    const rollDir=nav?.direction??(index>=prevSelected?1:-1)
+    rollers.number.setText('RL / '+n,animateRoll,rollDir)
+    text('#total','OF '+totalStr)
+    text('#lane',colName)
+    rollers.counter.setText(n,animateRoll,rollDir)
+    rollers.title.setText(t.title,animateRoll,rollDir)
+    rollers.artist.setText(t.artist,animateRoll,rollDir)
+    text('#pv-lane',colName)
+    rollers.pvNumber.setText('RL-'+n,animateRoll,rollDir)
+    rollers.pvTitle.setText(t.title,animateRoll,rollDir)
+    rollers.pvArtist.setText(t.artist,animateRoll,rollDir)
+    rollers.pvIdx.setText(String(t.item.index+1).padStart(2,'0'),animateRoll,rollDir)
+    text('#pv-total',String(snapshot.items.length).padStart(2,'0'))
+    text('#pv-col-num','COLUMN '+String(loc.lane+1).padStart(2,'0')+' / '+String(catalog.laneCount).padStart(2,'0'))
+    text('#pv-col-name',colName)
+    $('#pv-col-prev').disabled=catalog.laneCount<=1
+    $('#pv-col-next').disabled=catalog.laneCount<=1
+    text('#pv-detail-no','NO.'+n)
+    const tickEls=$$('#pv-ticks i')
+    const activeTick=colFiles.length<=1?0:Math.round((colPos/(colFiles.length-1))*(tickEls.length-1))
+    tickEls.forEach((el,ti)=>el.classList.toggle('is-active',ti===activeTick))
     if(gliding){
       glideUiDirty=true
       clearTimeout(artTimer)
@@ -535,10 +789,11 @@ export async function start(root,f,signal,prefs){
     text('#origin',t.source.toUpperCase()+(t.duration?'　/　'+stamp(t.duration):''))
     artwork()
     applyMoodAndVaultUI()
+    if(detail && changed && ready) docDecrypt.reset($('.dossier'),reduced)
   }
   function artwork(){
     const t=track()
-    const url=t?.coverUrl || (t?.item.index===nowIndex?raw().cachedCoverUrl:'') || ''
+    const url=trackCover(t)
     for(const img of [$('#art'),$('#jacket img')]){
       if((img.getAttribute('src')||'')===url)continue
       img.hidden=!url
@@ -550,6 +805,7 @@ export async function start(root,f,signal,prefs){
   for(const img of [$('#art'),$('#jacket img')])listen(img,'error',()=>{img.hidden=true})
   function navigate(axis,direction){
     if(!track()||boot||viewer?.isOpen)return
+    if(axis==='lane'&&catalog.laneCount<=1)return
     const {lane,row}=catalog.fileLocation(selected)
     const files=catalog.columnFiles(axis==='row'?lane:lane+direction)
     const i=axis==='row'?wrap(row-12+direction,files.length):0
@@ -558,13 +814,32 @@ export async function start(root,f,signal,prefs){
   function expand(show){
     if(show)setPopover('')
     detail=!!(show&&track())
-    $('.selected').hidden=!track()||detail
-    $('.dossier').hidden=!detail
+    const has=!!track()
+    $('.selected').hidden=!has||detail
+    $('.pv-focus').hidden=!has||detail
+    $('.pv-counter').hidden=!has||detail
+    $('.pv-nav').hidden=!has||detail
+    $('.pv-detail-left').hidden=!has||!detail
+    const dossierEl=$('.dossier')
+    dossierEl.hidden=!detail
     lab.classList.toggle('detail',detail)
     scene?.setMode(detail?'detail':'archive')
     updateLyricPlacement()
-    if(detail){artwork();applyMoodAndVaultUI()}
-    else scan.clear()
+    $('#study').disabled=!ready
+    $('#pv-study').disabled=!ready
+    if(detail){
+      dossierEl.style.opacity=ready?'0':'1'
+      artwork();applyMoodAndVaultUI()
+      if(ready) docDecrypt.reset(dossierEl,reduced)
+      else {
+        docDecrypt.clear()
+        text('#phase','ARCHIVE　/　就绪')
+      }
+    }else{
+      dossierEl.style.opacity=''
+      scan.clear()
+      docDecrypt.clear()
+    }
     host.focus({preventScroll:true})
   }
   function refresh(){
@@ -580,7 +855,7 @@ export async function start(root,f,signal,prefs){
     else catalog.update(lists)
     nowIndex=snapshot.currentIndex
     const kept=before&&snapshot.items[before.item.index]
-    choose(kept && key(kept.song)===key(before.item.song)?catalog.indexOf({collectionId:before.listId,trackId:before.id}):Math.max(0,nowIndex))
+    choose(kept && key(kept.song)===key(before.item.song)?before.item.index:Math.max(0,nowIndex))
     if(mode==='search'&&searchTab==='queue')searchQueue()
   }
   const play=action(async()=>{
@@ -621,7 +896,7 @@ export async function start(root,f,signal,prefs){
     launchState={item,snapshot,dispatched:false,cancelling:false}
     text('#launch-title',cur.title||'无标题')
     text('#launch-artist',cur.artist||'未知艺术家')
-    const cover=cur.coverUrl || (cur.item.index===nowIndex?raw().cachedCoverUrl:'') || ''
+    const cover=trackCover(cur)
     launchCover.hidden=!cover
     if(cover)launchCover.src=cover
     else launchCover.removeAttribute('src')
@@ -661,7 +936,14 @@ export async function start(root,f,signal,prefs){
     }
     return true
   }
+  function cancelOmniSearch(){
+    clearTimeout(omniTimer)
+    omniAbort?.abort()
+    omniAbort=null
+    omniReqId++
+  }
   function setSearchTab(tab){
+    cancelOmniSearch()
     searchTab=tab
     for(const b of $$('#drawer-tabs button')) b.setAttribute('aria-pressed',String(b.dataset.searchTab===tab))
     const hasProviders=tab==='omni'?refreshOmniProviders():false
@@ -672,6 +954,7 @@ export async function start(root,f,signal,prefs){
     input.focus()
   }
   function showDrawer(kind){
+    cancelOmniSearch()
     if(kind)setPopover('')
     mode=kind
     const open=!!kind
@@ -741,13 +1024,13 @@ export async function start(root,f,signal,prefs){
     if(!hits.length){
       const empty=document.createElement('div')
       empty.className='drawer-empty'
-      empty.textContent='当前队列未找到匹配档案，可切到「全网发现」搜歌'
+      empty.textContent=f.omni?.searchSongs?'当前队列未找到匹配档案，可切到「全网发现」搜歌':'当前队列未找到匹配档案'
       results.append(empty)
     }
   }
   function searchOmni(){
-    clearTimeout(omniTimer)
-    omniAbort?.abort()
+    cancelOmniSearch()
+    const reqId=omniReqId
     const q=input.value.trim()
     results.replaceChildren()
     if(!q){
@@ -762,10 +1045,12 @@ export async function start(root,f,signal,prefs){
     loading.textContent='正在检索在线曲库…'
     results.append(loading)
     omniTimer=setTimeout(async()=>{
-      omniAbort=new AbortController()
+      if(reqId!==omniReqId||signal.aborted||mode!=='search'||searchTab!=='omni') return
+      const ctrl=new AbortController()
+      omniAbort=ctrl
       try{
-        const page=await f.omni.searchSongs(q,{providerId:omniProvider||undefined,limit:24,signal:omniAbort.signal})
-        if(signal.aborted||mode!=='search'||searchTab!=='omni') return
+        const page=await f.omni.searchSongs(q,{providerId:omniProvider||undefined,limit:24,signal:ctrl.signal})
+        if(reqId!==omniReqId||ctrl.signal.aborted||signal.aborted||mode!=='search'||searchTab!=='omni') return
         results.replaceChildren()
         const items=page?.items||[]
         if(!items.length){
@@ -790,6 +1075,7 @@ export async function start(root,f,signal,prefs){
           info.append(title,sub)
           info.onclick=action(async()=>{
             const ok=await pb.playSong(s)
+            if(signal.aborted) return
             if(ok){message('正在播放 · '+s.title);showDrawer('')}
             else message('暂时无法播放该曲目')
           })
@@ -806,7 +1092,7 @@ export async function start(root,f,signal,prefs){
           results.append(wrapEl)
         }
       }catch(e){
-        if(signal.aborted||e?.name==='AbortError'||e?.code==='aborted') return
+        if(reqId!==omniReqId||ctrl.signal.aborted||signal.aborted||mode!=='search'||searchTab!=='omni'||e?.name==='AbortError'||e?.code==='aborted') return
         results.replaceChildren()
         const err=document.createElement('div')
         err.className='drawer-empty'
@@ -872,7 +1158,7 @@ export async function start(root,f,signal,prefs){
   function syncVolumeUI(v){
     const st=v||pb.getVolume?.()||{volume:1,muted:false}
     const pct=Math.round(Math.max(0,Math.min(1,st.volume??1))*100)
-    if(document.activeElement!==volInput) volInput.value=String(pct)
+    if(root.activeElement!==volInput) volInput.value=String(pct)
     muteBtn.classList.toggle('is-muted',!!st.muted||pct===0)
     volInput.style.setProperty('--vol-pct',pct+'%')
   }
@@ -905,7 +1191,7 @@ export async function start(root,f,signal,prefs){
     currentDuration=s.duration||0
     const currentTrack=catalog.records[nowIndex]?.track
     const inLane=track()?.item.index===nowIndex
-    scene?.setNowPlaying({id:String(nowIndex),listId:inLane?track().listId:(currentTrack?.listId||'queue'),title:s.song?.title||'',artist:s.song?.artist||'',album:s.song?.album||'',coverUrl:currentTrack?.coverUrl||raw().cachedCoverUrl||'',playing,progress:s.position,duration:s.duration})
+    scene?.setNowPlaying({id:String(nowIndex),listId:inLane?track().listId:(currentTrack?.listId||'queue'),title:s.song?.title||'',artist:s.song?.artist||'',album:s.song?.album||'',coverUrl:currentTrack?.coverUrl||safeCover(raw().cachedCoverUrl)||'',playing,progress:s.position,duration:s.duration})
     if(inLane)artwork()
     text('#now',s.song?.title||'未播放')
     $('#toggle').classList.toggle('is-playing',playing)
@@ -949,6 +1235,9 @@ export async function start(root,f,signal,prefs){
 
   // ---- Interactive Controls Wiring ----
   click('play',launchPlay);click('listen',launchPlay);click('detail',()=>expand(true));click('collapse',()=>expand(false))
+  click('pv-access',()=>expand(true));click('pv-play',launchPlay)
+  click('pv-up',()=>navigate('row',-1));click('pv-down',()=>navigate('row',1))
+  click('pv-col-prev',()=>navigate('lane',-1));click('pv-col-next',()=>navigate('lane',1))
   click('up',()=>navigate('row',-1));click('down',()=>navigate('row',1))
   click('prev',action(()=>pb.previous()));click('next',action(()=>pb.next()))
   click('toggle',action(()=>pb.toggle()));click('like',action(()=>{if(pb.getState().canLike)pb.toggleLike()}))
@@ -963,10 +1252,16 @@ export async function start(root,f,signal,prefs){
     const ok=pb.shuffleQueue()
     message(ok?'已随机打乱当前播放队列':'当前模式暂不支持洗牌',2000)
   }))
-  const openPlayerStage=action(()=>{f.ui.navigate('player')})
+  const markLeftForPlayer=()=>{
+    leftForPlayer=true
+    clearTimeout(playerFlagTimer)
+    // Auto-clear if the host stayed on the same page without unmounting or hiding.
+    playerFlagTimer=setTimeout(()=>{leftForPlayer=false},3500)
+  }
+  const openPlayerStage=action(()=>{markLeftForPlayer();f.ui.navigate('player')})
   click('stage-btn',openPlayerStage);click('stage-quick',openPlayerStage);click('dossier-stage',openPlayerStage)
   click('now',()=>{if(nowIndex>=0&&nowIndex<snapshot.items.length)choose(nowIndex)})
-  click('find',()=>showDrawer('search'));click('lyric',()=>showDrawer('lyrics'))
+  click('find',()=>showDrawer('search'));click('lyric',()=>showDrawer('lyrics'));click('pv-lyric-btn',()=>showDrawer('lyrics'))
   click('dismiss',()=>showDrawer(''));listen(backdrop,'click',()=>showDrawer(''))
   listen(input,'input',()=>searchTab==='omni'?searchOmni():searchQueue())
   for(const b of $$('#drawer-tabs button')) listen(b,'click',()=>setSearchTab(b.dataset.searchTab))
@@ -1027,6 +1322,14 @@ export async function start(root,f,signal,prefs){
   }
   listen(barHit,'pointerup',finishSeek)
   listen(barHit,'pointercancel',()=>{seeking=false;barTip.hidden=true})
+  listen(barHit,'lostpointercapture',()=>{seeking=false;barTip.hidden=true})
+  listen(barHit,'keydown',e=>{
+    if(!currentDuration||(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')) return
+    e.preventDefault();e.stopPropagation()
+    const curPos=pb.getState().position||0
+    const nextPos=Math.max(0,Math.min(currentDuration,curPos+(e.key==='ArrowRight'?5:-5)))
+    try{pb.seek(nextPos);tick=0}catch(err){message('进度跳转失败 · '+err.message)}
+  })
 
   // Popovers (EQ & Settings)
   click('settings-btn',()=>setPopover(openPopover==='settings'?'':'settings'))
@@ -1046,17 +1349,22 @@ export async function start(root,f,signal,prefs){
     }catch(err){message('音效切换失败 · '+err.message)}
   })
   click('eq-reset',()=>{
+    if(!f.equalizer?.setMode) return message('当前版本暂不支持声学均衡控制',2000)
     try{
-      f.equalizer?.releaseCurve?.()
-      f.equalizer?.setMode?.({kind:'preset',id:'flat'})
+      f.equalizer.releaseCurve?.()
+      f.equalizer.setMode({kind:'preset',id:'flat'})
       readEq()
       renderEq()
       message('已恢复原声均衡',1600)
-    }catch{}
+    }catch(err){message('恢复原声失败 · '+err.message)}
   })
   click('eq-bind-song',()=>{
     const k=activeKey()
     if(!k) return
+    if(eqState?.mode?.kind==='mod'){
+      message('手调曲线无法直接绑定单曲，请先选择一个预设后再记忆',2400)
+      return
+    }
     const curId=eqState?.mode?.kind==='preset'||eqState?.mode?.kind==='custom'?eqState.mode.id:'flat'
     vault.patchSong(k,{eqPreset:curId})
     applyMoodAndVaultUI()
@@ -1069,12 +1377,6 @@ export async function start(root,f,signal,prefs){
     const k=activeKey()
     if(!k) return
     vault.patchSong(k,{accent:sw.dataset.accent||''})
-    applyMoodAndVaultUI()
-  })
-  listen(noteInput,'input',()=>{
-    const k=activeKey()
-    if(!k) return
-    vault.patchSong(k,{note:noteInput.value})
     applyMoodAndVaultUI()
   })
   click('dossier-eq-clear',()=>{
@@ -1092,25 +1394,52 @@ export async function start(root,f,signal,prefs){
   }
   click('theme',()=>{prefs.dark=!prefs.dark;vault.savePrefs(prefs);theme()})
   lab.dataset.font=prefs.typeface||'lab'
+  lab.dataset.ui=prefs.uiStyle==='card'?'card':'pv'
   syncPrefButtons()
+  applyLogoUI()
+  click('logo-import',()=>$('#logo-file')?.click())
+  listen($('#logo-file'),'change',e=>{
+    const file=e.target.files?.[0]
+    e.target.value=''
+    if(file) void importLogoFile(file)
+  })
+  click('logo-reset',()=>{
+    vault.setCustomLogo(null)
+    prefs.logoPreset='default'
+    vault.savePrefs(prefs)
+    syncPrefButtons()
+    applyLogoUI()
+    message('已恢复默认终端标志',2000)
+  })
+  click('logo-replay',()=>{
+    setPopover('')
+    if(ready) intro()
+  })
   listen(settingsPanel,'click',e=>{
     const btn=e.target.closest('[data-pref]')
     if(!btn)return
     const {pref,value}=btn.dataset
-    if(pref==='typeface'){
+    if(pref==='uiStyle'){
+      prefs.uiStyle=value==='card'?'card':'pv'
+      lab.dataset.ui=prefs.uiStyle
+      if(detail) requestAnimationFrame(()=>docDecrypt.refresh())
+    }else if(pref==='logoPreset'){
+      prefs.logoPreset=value
+      applyLogoUI()
+    }else if(pref==='typeface'){
       lab.dataset.font=prefs.typeface=value
     }else if(pref==='quality'){
       prefs.quality=value
       scene?.setQuality(qualityPresets[prefs.quality]);viewer?.setQuality(qualityPresets[prefs.quality])
+    }else if(pref==='aaStyle'){
+      prefs.aaStyle=value==='soft'?'soft':'crisp'
+      scene?.setAntialiasStyle(prefs.aaStyle);viewer?.setAntialiasStyle(prefs.aaStyle)
     }else if(pref==='rhythm'){
       prefs.rhythm=value
       if(prefs.rhythm!=='off')scene?.setRhythmStyle(prefs.rhythm)
     }else if(pref==='ambient'){
       prefs.ambient=value==='on'
       applyMotion()
-    }else if(pref==='adaptiveColor'){
-      prefs.adaptiveColor=value==='on'
-      applyMoodAndVaultUI()
     }else if(pref==='spineLyric'){
       prefs.spineLyric=value==='on'
       updateLyricPlacement()
@@ -1125,31 +1454,92 @@ export async function start(root,f,signal,prefs){
     vault.savePrefs(prefs)
     syncPrefButtons()
   })
-  click('study',action(()=>{
-    if(!ready||!track())return
+  const openStudy=action(()=>{
+    if(!ready||!track()||launchState||boot)return
     setPopover('')
     scene.finishDecryption()
     viewer??=new ModelViewer(lab,()=>host.focus())
-    viewer.setQuality(qualityPresets[prefs.quality]);viewer.setTheme(+prefs.dark)
+    viewer.setQuality(qualityPresets[prefs.quality]);viewer.setAntialiasStyle(prefs.aaStyle==='soft'?'soft':'crisp');viewer.setTheme(+prefs.dark)
     viewer.setAccentColor(getComputedStyle(lab).getPropertyValue('--accent').trim())
     viewer.open(no(track().item.index),track().title,()=>scene.createAssemblyModel(),reduced)
-  }))
+  })
+  click('study',openStudy);click('pv-study',openStudy)
 
   const opening=$('.opening'),openingBg=$('.opening-bg svg'),stage=$('.rhine-startup-stage')
+  function focusPlayingTrack(){
+    try{
+      const curIdx=pb.getQueue({limit:1})?.currentIndex
+      if(typeof curIdx==='number' && curIdx>=0 && curIdx<snapshot.items.length) nowIndex=curIdx
+    }catch{}
+    const targetIdx=nowIndex>=0 && nowIndex<snapshot.items.length ? nowIndex : selected
+    if(targetIdx>=0 && targetIdx<snapshot.items.length) choose(targetIdx)
+  }
+  function playReturnEntrance(){
+    if(!ready||!scene||boot)return
+    clearTimeout(hudTimer)
+    cancelAnimationFrame(returnFrame)
+    if(launchState) finishLaunchCleanup()
+    setPopover('')
+    if(mode) showDrawer('')
+    if(detail) expand(false)
+    focusPlayingTrack()
+    scene.snapToArchive()
+    scene.flushSpines()
+    if(reduced||!track()){
+      delete lab.dataset.intro
+      updateLyricPlacement()
+      return
+    }
+    if(prefs.entrance==='click'){
+      const target=scene.stageUpperRightClick()
+      if(target){
+        lab.dataset.intro='arrive'
+        updateLyricPlacement()
+        returnFrame=requestAnimationFrame(()=>{
+          if(signal.aborted||!scene)return
+          scene.onSelect(selected,target)
+          hudTimer=setTimeout(()=>{delete lab.dataset.intro;updateLyricPlacement()},900)
+        })
+        return
+      }
+    }
+    scene.startArrivalWave()
+    lab.dataset.intro='arrive'
+    updateLyricPlacement()
+    hudTimer=setTimeout(()=>{delete lab.dataset.intro;updateLyricPlacement()},1150)
+  }
   function resize(){
-    if(!host.clientWidth||!host.clientHeight)return
+    if(!host.clientWidth||!host.clientHeight){
+      if(ready) wasHiddenBox=true
+      return
+    }
+    const returningFromHidden=wasHiddenBox
+    wasHiddenBox=false
+    if(returningFromHidden){
+      leftForPlayer=false
+      clearTimeout(playerFlagTimer)
+    }
     scene?.resize();viewer?.resize()
+    if(detail) docDecrypt.refresh()
     stageScale=Math.min(host.clientWidth/1920,host.clientHeight/1080)
     stage.style.transform='translate(-50%,-50%) scale('+stageScale+')'
+    if(returningFromHidden&&ready&&!boot&&!viewer?.isOpen){
+      playReturnEntrance()
+    }
+    if(!signal.aborted&&!document.hidden){
+      cancelAnimationFrame(frame)
+      frame=requestAnimationFrame(animate)
+    }
   }
   function intro(){
     if(!ready)return
     clearTimeout(hudTimer)
+    if(launchState) finishLaunchCleanup()
     setPopover('');showDrawer('');expand(false);opening.hidden=false;stage.innerHTML=openingMarkup
-    boot=new BootSequence(stage);bootStart=performance.now()/1000
+    boot=new BootSequence(stage,currentLogoConfig());bootStart=performance.now()/1000
     const t=track()
     if(t){
-      const coverUrl=t.coverUrl || (t.item.index===nowIndex?raw().cachedCoverUrl:'') || ''
+      const coverUrl=trackCover(t)
       boot.setMedia({title:t.title,artist:t.artist,coverUrl})
     }
     arrivalTime=-1;entryTarget=null
@@ -1164,6 +1554,7 @@ export async function start(root,f,signal,prefs){
     if(!boot)return
     clearTimeout(hudTimer)
     scene?.flushSpines()
+    boot.reset()
     boot=null;opening.hidden=true;opening.style.filter='';stage.replaceChildren();host.inert=false
     const target=entryTarget
     entryTarget=null
@@ -1178,17 +1569,18 @@ export async function start(root,f,signal,prefs){
     host.focus({preventScroll:true})
   }
   click('brand',intro);click('skip',()=>skip(false))
+  const togglePlayback=action(()=>pb.toggle())
   listen(lab,'keydown',e=>{
     if(viewer?.isOpen||e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return
     const inField=e.target.tagName==='INPUT'||e.target.tagName==='TEXTAREA'
     if(e.key==='Escape'){
       if(boot)skip(false);else if(launchState)cancelLaunch();else if(openPopover)setPopover('');else if(mode)showDrawer('');else if(detail)expand(false);else return
-    } else if(boot||launchState||mode||inField)return
+    } else if(boot||launchState||openPopover||mode||inField||e.target===barHit)return
     else if(e.key==='/' )showDrawer('search')
     else if(e.key.startsWith('Arrow'))navigate(['ArrowLeft','ArrowRight'].includes(e.key)?'lane':'row',['ArrowUp','ArrowLeft'].includes(e.key)?-1:1)
     else if(e.target.tagName==='BUTTON')return
     else if(e.key==='Enter'&&!e.repeat)launchPlay()
-    else if(e.key===' '&&!e.repeat)pb.toggle()
+    else if(e.key===' '&&!e.repeat)togglePlayback()
     else return
     e.preventDefault();e.stopPropagation()
   })
@@ -1198,6 +1590,10 @@ export async function start(root,f,signal,prefs){
   const vizSmooth=new Float32Array(8)
   function animate(ms){
     if(signal.aborted||document.hidden)return
+    if(host.clientWidth<=0||host.clientHeight<=0){
+      if(ready) wasHiddenBox=true
+      return
+    }
     const t=ms/1000,dt=Math.min(.1,t-last||.016)
     last=t
     if(ms>tick){playing=sync();tick=ms+180}
@@ -1286,6 +1682,7 @@ export async function start(root,f,signal,prefs){
                   message('暂时无法点播，请检查队列或当前播放模式')
                   refresh()
                 }else{
+                  markLeftForPlayer()
                   // Reset the disassembled cassette after Folia switches to the fullscreen player so returning is pristine.
                   launchTimer=setTimeout(()=>{
                     if(!signal.aborted) finishLaunchCleanup()
@@ -1300,13 +1697,16 @@ export async function start(root,f,signal,prefs){
         if(detail && !launchState){
           const d=scene.decryptionFrame
           scan.render(d,(x,y)=>scene.projectCard(x,y),false,!reduced)
+          docDecrypt.update(t,d,reduced)
           text('#phase',d.clarity>.99?'DECRYPTED　/　已解密':'DECRYPTING　/　'+Math.round(d.clarity*100)+'%')
           $('.dossier').style.opacity=String(scene.detailVisibility)
         }
       }
     }catch(error){
       if(boot)skip(false)
-      else {ready=false;viewer?.dispose();viewer=null;scene?.dispose();scene=null}
+      ready=false;viewer?.dispose();viewer=null;scene?.dispose();scene=null
+      $('#study').disabled=true;$('#pv-study').disabled=true
+      if(detail){docDecrypt.clear();$('.dossier').style.opacity='1';text('#phase','ARCHIVE　/　就绪')}
       message('三维渲染异常，仍可检索和点歌',0);f.log.error('RhineLab',String(error))
     }
     frame=requestAnimationFrame(animate)
@@ -1315,6 +1715,11 @@ export async function start(root,f,signal,prefs){
     cancelAnimationFrame(frame)
     if(!document.hidden){
       if(launchState?.dispatched) finishLaunchCleanup()
+      if(leftForPlayer&&ready&&!boot&&!viewer?.isOpen&&host.clientWidth>0&&host.clientHeight>0){
+        leftForPlayer=false
+        clearTimeout(playerFlagTimer)
+        playReturnEntrance()
+      }
       frame=requestAnimationFrame(animate)
     }
   })
@@ -1323,6 +1728,7 @@ export async function start(root,f,signal,prefs){
     scene=new ArchiveScene(host,undefined,false,'baseline',catalog)
     applyMotion()
     scene.setTheme(prefs.dark,true);theme()
+    applyLogoUI()
     scene.onSelect=(i,cell)=>choose(i,cell?{cell}:undefined)
     scene.onNavigate=navigate
     scene.onPlay=(i,cell)=>{choose(i,{cell});launchPlay()}
@@ -1332,11 +1738,12 @@ export async function start(root,f,signal,prefs){
     await scene.load()
     if(signal.aborted)return
     scene.setQuality(qualityPresets[prefs.quality])
+    scene.setAntialiasStyle(prefs.aaStyle==='soft'?'soft':'crisp')
     observer=new ResizeObserver(resize);observer.observe(host);resize()
     scene.warmUp()
     ready=true;message('')
     if(prefs.boot&&!reduced)intro()
-    else scene.snapToArchive()
+    else playReturnEntrance()
     scene.update(performance.now()/1000)
   }catch(error){
     if(signal.aborted)return

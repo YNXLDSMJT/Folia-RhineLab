@@ -11,8 +11,9 @@ import {
   applyTextureQuality,
   createViewerPipeline,
   resizeQuality,
+  updateFxaaResolution,
 } from "./quality-renderer";
-import { fullMotion, type MotionPreferences } from "./motion-preferences";
+import { fullMotion, reducedMotion, type MotionPreferences } from "./motion-preferences";
 
 const PARTS = [
   { id: "fasteners", label: "紧固件", en: "FASTENERS", depth: 2.75 },
@@ -46,6 +47,7 @@ export class ModelViewer {
   private mechPlaying = false;
   private mechEnergy = 0;
   private mechAccent = "#c9621d";
+  private aaStyle: "crisp" | "soft" = "crisp";
   setTheme(value: number) {
     this.themeAmount = value;
   }
@@ -65,9 +67,11 @@ export class ModelViewer {
   dispose() {
     this.disposeDeviceListener?.();
     this.request++;
-    if (this.isOpen) this.finishClose();
+    if (this.isOpen) this.finishClose(false);
     this.controls.dispose();
     disposeThreeTree(this.scene);
+    (this.scene.userData.environmentTarget as THREE.WebGLRenderTarget | undefined)?.dispose();
+    this.scene.userData.environmentTarget = undefined;
     for (const pass of this.pipeline.composer.passes) pass.dispose();
     this.pipeline.composer.dispose();
     this.renderer.dispose();
@@ -250,6 +254,7 @@ export class ModelViewer {
     this.isOpen = true;
     this.closing = false;
     this.reduced = reduced;
+    this.setMotion(reduced ? reducedMotion() : fullMotion());
     this.provider = provider;
     this.opener = (this.root.getRootNode() as ShadowRoot).activeElement as HTMLElement | null;
     this.siblings = [...this.root.parentElement!.children]
@@ -421,7 +426,7 @@ export class ModelViewer {
       .catch(() => {});
   }
 
-  private finishClose() {
+  private finishClose(restoreFocus = true) {
     // Keep rendering and retain modal focus until the visible exit completes.
     this.isOpen = false;
     this.closing = false;
@@ -439,8 +444,10 @@ export class ModelViewer {
     this.groups.clear();
     this.siblings.forEach(({ node, inert }) => (node.inert = inert));
     this.siblings = [];
-    this.opener?.focus({ preventScroll: true });
-    this.onClose();
+    if (restoreFocus) {
+      this.opener?.focus({ preventScroll: true });
+      this.onClose();
+    }
   }
 
   private setButtonsDisabled(disabled: boolean) {
@@ -584,12 +591,19 @@ export class ModelViewer {
     }
   }
 
+  setAntialiasStyle(style: "crisp" | "soft") {
+    this.aaStyle = style === "soft" ? "soft" : "crisp";
+    const wantAA = this.quality.antialias === "smaa";
+    this.pipeline.fxaa.enabled = wantAA && this.aaStyle === "soft";
+    this.pipeline.smaa.enabled = wantAA && this.aaStyle !== "soft";
+  }
+
   setQuality(quality: RenderQuality) {
     const key = JSON.stringify(quality);
     if (this.appliedQuality === key) return;
     this.appliedQuality = key;
     this.quality = normalizeQuality(quality);
-    this.pipeline.smaa.enabled = this.quality.antialias === "smaa";
+    this.setAntialiasStyle(this.aaStyle);
     applyTextureQuality(this.scene, this.renderer, this.quality);
     this.resize();
   }
@@ -598,13 +612,15 @@ export class ModelViewer {
     if (!this.isOpen) return;
     const width = this.canvasHost.clientWidth,
       height = this.canvasHost.clientHeight;
-    resizeQuality(
+    if (width <= 0 || height <= 0) return;
+    const dims = resizeQuality(
       this.renderer,
       this.pipeline.composer,
       this.canvasHost,
       this.quality,
       this.superPerformance,
     );
+    updateFxaaResolution(this.pipeline.fxaa, dims.width, dims.height);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.controlCamera.aspect = this.camera.aspect;
@@ -688,7 +704,9 @@ export class ModelViewer {
     fog.far = objectDistance + 12;
     if (this.quality.antialias === "smaa") this.pipeline.composer.render();
     else this.renderer.render(this.scene, this.camera);
-    this.root.dataset.stats = JSON.stringify({
+  }
+  getStats() {
+    return {
       ready: Boolean(this.source),
       clarity: this.clarity.value,
       targetClarity: this.targetClarity,
@@ -709,6 +727,6 @@ export class ModelViewer {
         z: group.position.z,
         meshes: group.children.length,
       })),
-    });
+    };
   }
 }

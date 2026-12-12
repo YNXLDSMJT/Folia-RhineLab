@@ -1,21 +1,25 @@
-// Folia-RhineLab four-act continuous opening choreography.
-// Pure continuous quintic easing with zero hard cuts; ~5.8s before the 3D arrival wave handoff.
-import { bootMarkContour } from "../scene/brand";
+// Folia-RhineLab opening sequence driven by RhineLabUI's 25fps keyframe tracks.
+// Supports all 4 terminal mark presets: default, original (optional fan preset), minimal, and custom SVG/PNG.
+import {
+  bootMarkContour,
+  minimalBootCross,
+  minimalBootInner,
+  minimalBootOuter,
+  renderBrandMarkMarkup,
+  resolveLogoPreset,
+  type LogoConfig,
+  type LogoPreset,
+} from "../scene/brand";
+import { OFFICIAL_FAN_MARK } from "../scene/brand-official-fan";
+import { bootMotion, BOOT_DURATION } from "./boot-motion";
+
+export { BOOT_DURATION };
 
 const ns = "http://www.w3.org/2000/svg";
-const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
-const span = (t: number, a: number, b: number) => clamp01((t - a) / (b - a));
-const smoother = (p: number) => {
-  p = clamp01(p);
-  return p * p * p * (p * (p * 6 - 15) + 10);
-};
-const easeOutQuint = (p: number) => 1 - Math.pow(1 - clamp01(p), 5);
-const easeOutCubic = (p: number) => 1 - Math.pow(1 - clamp01(p), 3);
-const lerp = (a: number, b: number, p: number) => a + (b - a) * p;
-
 const arc = (r: number, start: number, sweep: number, x = 960, y = 540) => {
   if (sweep <= 0.002) return "";
-  const point = (a: number) => `${(x + Math.cos(a) * r).toFixed(2)},${(y + Math.sin(a) * r).toFixed(2)}`;
+  const point = (a: number) =>
+    `${(x + Math.cos(a) * r).toFixed(2)},${(y + Math.sin(a) * r).toFixed(2)}`;
   if (sweep >= Math.PI * 1.999)
     return `M${point(start)}A${r},${r} 0 1 1 ${point(start + Math.PI)}A${r},${r} 0 1 1 ${point(start + Math.PI * 2)}`;
   return `M${point(start)}A${r},${r} 0 ${sweep > Math.PI ? 1 : 0} 1 ${point(start + sweep)}`;
@@ -28,84 +32,242 @@ const EQ_BARS: readonly [number, number, number][] = [
   [204, 56, 33],
 ];
 
-export const BOOT_DURATION = 5.8;
+type CustomSvgShape = {
+  el: SVGGeometryElement;
+  hasNativeStroke: boolean;
+  hasFill: boolean;
+  origFillOpacity: string;
+  origStrokeOpacity: string;
+};
 
 export class BootSequence {
   private nodes: Map<string, HTMLElement> = new Map();
-  private contour: SVGPathElement;
-  private letters: SVGTextElement;
-  private eqBars: SVGPathElement[];
+  private logoMode: LogoPreset = "default";
+  private contour: SVGPathElement | null = null;
+  private letters: SVGTextElement | null = null;
+  private eqBars: SVGPathElement[] = [];
+  private plus: SVGPathElement | null = null;
+  private minus: SVGPathElement | null = null;
+  private minimalInner: SVGPathElement | null = null;
+  private minimalCross: SVGPathElement | null = null;
+  private minimalDot: SVGCircleElement | null = null;
+  private customSvgShapes: CustomSvgShape[] = [];
+  private customSvgBox: HTMLElement | null = null;
+  private customPngImg: HTMLImageElement | null = null;
+  private customCaption: HTMLElement | null = null;
+
+  private brandLines: HTMLElement[];
   private scanGroup: SVGGElement;
-  private ringOuter: SVGPathElement;
-  private ringLight: SVGPathElement;
-  private ringInnerA: SVGPathElement;
-  private ringInnerB: SVGPathElement;
-  private ringSideA: SVGPathElement;
-  private ringSideB: SVGPathElement;
+  private scanPaths: SVGPathElement[];
   private orbitDots: SVGCircleElement[];
   private core: SVGCircleElement;
   private satellites: SVGCircleElement[];
+  private caps: SVGCircleElement[];
+  private companyInk: HTMLElement[];
+  private poweredHTML: string;
+  private lastAccess = "";
+  private lastAuth = "";
 
-  constructor(private stage: HTMLElement) {
+  constructor(private stage: HTMLElement, logoConfig: LogoConfig = { preset: "default" }) {
+    stage.dataset.bootDurationMs = String(Math.round(BOOT_DURATION * 1000));
     [
+      ".access-text",
       ".boot-logo",
-      ".boot-sub",
+      ".auth-status",
+      "#auth-message",
       ".scan",
       ".scan-caption",
+      ".welcome-panel",
       ".welcome",
       ".welcome-heading",
       ".welcome-company",
-      ".welcome-rule",
+      ".welcome-highlight",
       ".welcome-database",
-      ".welcome-media",
       ".welcome-logo",
+      ".welcome-media",
+      ".boot-white",
       ".brand",
       ".powered",
     ].forEach((s) => this.nodes.set(s, stage.querySelector<HTMLElement>(s)!));
 
-    const mark = stage.querySelector<SVGSVGElement>(".boot-logo svg")!;
-    this.contour = mark.querySelector("path")!;
-    this.contour.setAttribute("d", bootMarkContour);
-    this.contour.setAttribute("pathLength", "1");
-    this.contour.setAttribute("stroke-linecap", "round");
-    this.contour.setAttribute("stroke-linejoin", "round");
-    this.contour.setAttribute("stroke-width", "16.5");
+    this.setupLogo(logoConfig);
 
-    const symbols = mark.querySelector("path:not([pathLength])")!;
-    this.eqBars = EQ_BARS.map(([x, y, h]) => {
-      const bar = document.createElementNS(ns, "path");
-      bar.setAttribute("d", `M${x} ${y}v${h}`);
-      bar.setAttribute("stroke", "currentColor");
-      bar.setAttribute("stroke-width", "14.5");
-      bar.setAttribute("stroke-linecap", "round");
-      mark.insertBefore(bar, symbols);
-      return bar;
-    });
-    symbols.remove();
-
-    this.letters = mark.querySelector("text")!;
-    this.letters.setAttribute("text-anchor", "middle");
-    this.letters.setAttribute("x", "155");
+    this.brandLines = Array.from(
+      stage.querySelector(".brand")!.children,
+    ) as HTMLElement[];
 
     this.scanGroup = stage.querySelector<SVGGElement>(".scan-group")!;
-    this.ringOuter = stage.querySelector<SVGPathElement>(".ring-outer")!;
-    this.ringLight = stage.querySelector<SVGPathElement>(".ring-light")!;
-    this.ringInnerA = stage.querySelector<SVGPathElement>(".ring-inner-a")!;
-    this.ringInnerB = stage.querySelector<SVGPathElement>(".ring-inner-b")!;
-    this.ringSideA = stage.querySelector<SVGPathElement>(".ring-side-a")!;
-    this.ringSideB = stage.querySelector<SVGPathElement>(".ring-side-b")!;
+    this.scanPaths = Array.from(
+      stage.querySelectorAll<SVGPathElement>(".scan path"),
+    );
     this.orbitDots = Array.from(
       stage.querySelectorAll<SVGCircleElement>(".scan .orbit-dot"),
     );
     this.core = stage.querySelector(".scan .scan-core")!;
+    this.core.setAttribute("cx", "959.5");
+    this.core.setAttribute("cy", "539.5");
 
     this.satellites = Array.from({ length: 6 }, () => {
       const dot = document.createElementNS(ns, "circle");
+      dot.classList.add("satellite-dot");
       dot.setAttribute("fill", "var(--boot-ink)");
       dot.setAttribute("stroke", "none");
       this.core.parentElement!.insertBefore(dot, this.core);
       return dot;
     });
+    this.caps = ["var(--boot-ink)", "var(--boot-light-arc)"].map((fill) => {
+      const cap = document.createElementNS(ns, "circle");
+      cap.setAttribute("fill", fill);
+      cap.setAttribute("stroke", "none");
+      this.core.parentElement!.appendChild(cap);
+      return cap;
+    });
+    this.companyInk = Array.from(
+      stage.querySelectorAll<HTMLElement>(".welcome-company strong"),
+    );
+    this.poweredHTML = this.el(".powered").innerHTML;
+  }
+
+  private setupLogo(config: LogoConfig) {
+    const mode = resolveLogoPreset(config.preset, config.custom);
+    this.logoMode = mode;
+    const host = this.el(".boot-logo");
+    const welcomeLogo = this.el(".welcome-logo");
+    welcomeLogo.innerHTML = renderBrandMarkMarkup(config, { withCaption: true });
+
+    if (mode === "custom" && config.custom) {
+      if (config.custom.kind === "png") {
+        host.innerHTML = `<div class="boot-logo-custom boot-logo-png"><img alt="Custom Mark" draggable="false"/><span class="boot-custom-cap"></span></div>`;
+        this.customPngImg = host.querySelector("img");
+        if (this.customPngImg) this.customPngImg.src = config.custom.data;
+        this.customCaption = host.querySelector(".boot-custom-cap");
+        return;
+      }
+      host.innerHTML = `<div class="boot-logo-custom boot-logo-svg">${config.custom.data}<span class="boot-custom-cap"></span></div>`;
+      this.customSvgBox = host.querySelector(".boot-logo-svg");
+      this.customCaption = host.querySelector(".boot-custom-cap");
+      const svg = host.querySelector("svg");
+      if (svg) {
+        const vbParts = (svg.getAttribute("viewBox") || "0 0 310 145")
+          .trim()
+          .split(/[\s,]+/)
+          .map(Number);
+        const vbSpan =
+          vbParts.length === 4 &&
+          Number.isFinite(vbParts[2]) &&
+          vbParts[2] > 0 &&
+          Number.isFinite(vbParts[3]) &&
+          vbParts[3] > 0
+            ? Math.max(vbParts[2], vbParts[3])
+            : 310;
+        const autoStrokeWidth = String(Math.max(0.4, +(vbSpan * 0.015).toFixed(2)));
+        const shapes = Array.from(
+          svg.querySelectorAll<SVGGeometryElement>(
+            "path, circle, rect, ellipse, line, polyline, polygon",
+          ),
+        ).filter((el) => !el.closest("defs, clipPath"));
+        this.customSvgShapes = shapes.map((el) => {
+          el.setAttribute("pathLength", "1");
+          const stroke = (el.getAttribute("stroke") || "").trim().toLowerCase();
+          const fill = (el.getAttribute("fill") || "").trim().toLowerCase();
+          const hasNativeStroke = Boolean(stroke && stroke !== "none" && stroke !== "transparent");
+          const hasFill = fill !== "none" && fill !== "transparent";
+          const origFillOpacity = el.getAttribute("fill-opacity") || "1";
+          const origStrokeOpacity = el.getAttribute("stroke-opacity") || "1";
+          if (!hasNativeStroke) {
+            el.setAttribute("stroke", "currentColor");
+            if (!el.getAttribute("stroke-width")) {
+              el.setAttribute("stroke-width", autoStrokeWidth);
+            }
+            if (!el.getAttribute("stroke-linecap")) {
+              el.setAttribute("stroke-linecap", "round");
+            }
+            if (!el.getAttribute("stroke-linejoin")) {
+              el.setAttribute("stroke-linejoin", "round");
+            }
+          }
+          return { el, hasNativeStroke, hasFill, origFillOpacity, origStrokeOpacity };
+        });
+      }
+      return;
+    }
+
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 310 185");
+    svg.setAttribute("aria-label", "Folia RhineLab");
+    svg.setAttribute("role", "img");
+
+    const contour = document.createElementNS(ns, "path");
+    contour.setAttribute("fill", "none");
+    contour.setAttribute("stroke", "currentColor");
+    contour.setAttribute("pathLength", "1");
+    svg.appendChild(contour);
+    this.contour = contour;
+
+    if (mode === "original" && OFFICIAL_FAN_MARK) {
+      contour.setAttribute("d", OFFICIAL_FAN_MARK.contour);
+      contour.setAttribute("stroke-width", String(OFFICIAL_FAN_MARK.strokeWidth));
+      this.plus = document.createElementNS(ns, "path");
+      this.plus.setAttribute("d", OFFICIAL_FAN_MARK.plusPath);
+      this.plus.setAttribute("fill", "none");
+      this.plus.setAttribute("stroke", "currentColor");
+      this.plus.setAttribute("stroke-width", String(OFFICIAL_FAN_MARK.symbolStrokeWidth));
+      this.minus = document.createElementNS(ns, "path");
+      this.minus.setAttribute("d", OFFICIAL_FAN_MARK.minusPath);
+      this.minus.setAttribute("fill", "none");
+      this.minus.setAttribute("stroke", "currentColor");
+      this.minus.setAttribute("stroke-width", String(OFFICIAL_FAN_MARK.symbolStrokeWidth));
+      svg.append(this.plus, this.minus);
+    } else if (mode === "minimal") {
+      contour.setAttribute("d", minimalBootOuter);
+      contour.setAttribute("stroke-width", "11");
+      contour.setAttribute("stroke-linecap", "round");
+      this.minimalInner = document.createElementNS(ns, "path");
+      this.minimalInner.setAttribute("d", minimalBootInner);
+      this.minimalInner.setAttribute("fill", "none");
+      this.minimalInner.setAttribute("stroke", "currentColor");
+      this.minimalInner.setAttribute("stroke-width", "7");
+      this.minimalInner.setAttribute("pathLength", "1");
+      this.minimalCross = document.createElementNS(ns, "path");
+      this.minimalCross.setAttribute("d", minimalBootCross);
+      this.minimalCross.setAttribute("fill", "none");
+      this.minimalCross.setAttribute("stroke", "currentColor");
+      this.minimalCross.setAttribute("stroke-width", "8");
+      this.minimalCross.setAttribute("stroke-linecap", "round");
+      this.minimalDot = document.createElementNS(ns, "circle");
+      this.minimalDot.setAttribute("cx", "155");
+      this.minimalDot.setAttribute("cy", "72");
+      this.minimalDot.setAttribute("r", "6");
+      this.minimalDot.setAttribute("fill", "currentColor");
+      svg.append(this.minimalInner, this.minimalCross, this.minimalDot);
+    } else {
+      contour.setAttribute("d", bootMarkContour);
+      contour.setAttribute("stroke-linecap", "round");
+      contour.setAttribute("stroke-linejoin", "round");
+      contour.setAttribute("stroke-width", "17");
+      this.eqBars = EQ_BARS.map(([x, y, h]) => {
+        const bar = document.createElementNS(ns, "path");
+        bar.setAttribute("d", `M${x} ${y}v${h}`);
+        bar.setAttribute("stroke", "currentColor");
+        bar.setAttribute("stroke-width", "15");
+        bar.setAttribute("stroke-linecap", "round");
+        svg.appendChild(bar);
+        return bar;
+      });
+    }
+
+    const letters = document.createElementNS(ns, "text");
+    letters.setAttribute("x", "22");
+    letters.setAttribute("y", "175");
+    letters.setAttribute("text-anchor", "start");
+    letters.setAttribute("font-family", "sans-serif");
+    letters.setAttribute("font-size", "16");
+    letters.setAttribute("font-weight", "700");
+    letters.setAttribute("letter-spacing", "21");
+    svg.appendChild(letters);
+    this.letters = letters;
+
+    host.replaceChildren(svg);
   }
 
   setMedia(media?: { title: string; artist: string; coverUrl?: string }) {
@@ -147,181 +309,246 @@ export class BootSequence {
     return this.nodes.get(selector)!;
   }
 
-  // elapsed: continuous seconds in [0, BOOT_DURATION]
+  private opacity(selector: string, value: number | boolean) {
+    this.el(selector).style.opacity = String(Number(value));
+  }
+
   update(elapsed: number) {
-    const t = Math.max(0, elapsed);
+    const s = bootMotion(Math.max(0, elapsed));
+    this.stage.dataset.bootFrame = String(s.f);
 
-    // Subtle corner signatures: softly enter early, gently depart before main HUD arrives.
-    const cornerIn = smoother(span(t, 0.25, 1.15));
-    const cornerOut = 1 - smoother(span(t, 4.95, 5.65));
-    const cornerAlpha = cornerIn * cornerOut;
-    const brand = this.el(".brand");
-    brand.style.opacity = String(cornerAlpha);
-    brand.style.transform = `translateY(${((1 - cornerIn) * 8).toFixed(2)}px)`;
-    const powered = this.el(".powered");
-    powered.style.opacity = String(cornerAlpha);
-    powered.style.transform = `translateY(${((1 - cornerIn) * 6).toFixed(2)}px)`;
+    if (this.lastAccess !== s.access) {
+      this.lastAccess = s.access;
+      this.el(".access-text").textContent = s.access;
+    }
+    this.opacity(".access-text", s.accessOpacity);
 
-    // -------------------------------------------------------------------------
-    // ACT 1 (0.00s – 1.95s): Centered hexagon contour & breathing equalizer bars
-    // -------------------------------------------------------------------------
-    const logoIn = smoother(span(t, 0.05, 0.55));
-    const logoOut = 1 - smoother(span(t, 1.45, 2.0));
-    const logoAlpha = logoIn * logoOut;
-    const drawP = easeOutCubic(span(t, 0.06, 1.12));
+    this.opacity(".boot-logo", s.logoOpacity);
+    this.el(".boot-logo").style.transform =
+      `translate3d(${s.logo.offsetX.toFixed(2)}px, 1px, 0)`;
 
-    const logoEl = this.el(".boot-logo");
-    logoEl.style.opacity = String(logoAlpha);
-    const logoScale = lerp(0.95, 1, easeOutCubic(span(t, 0.05, 0.9))) * lerp(1, 0.93, smoother(span(t, 1.45, 2.0)));
-    const logoY = lerp(8, 0, easeOutCubic(span(t, 0.05, 0.9))) - smoother(span(t, 1.45, 2.0)) * 10;
-    logoEl.style.transform = `translate(-50%, calc(-50% + ${logoY.toFixed(2)}px)) scale(${logoScale.toFixed(4)})`;
+    const len = s.logo.length;
+    const start = s.logo.start;
+    const symScale = s.logo.symbolScale;
 
-    this.contour.style.strokeDasharray = `${drawP.toFixed(4)} ${Math.max(0.0001, 1 - drawP).toFixed(4)}`;
-    this.contour.style.strokeDashoffset = "0";
-
-    const eqBase = span(t, 0.42, 1.32);
-    this.eqBars.forEach((bar, i) => {
-      const local = smoother(span(eqBase, i * 0.14, i * 0.14 + 0.52));
-      const breath =
-        local > 0.98
-          ? 1 + 0.07 * Math.sin((t - 0.9) * 3.4 - i * 0.85) * logoOut
-          : 1;
-      const sy = Math.max(0.001, local * breath);
-      const [x] = EQ_BARS[i];
-      bar.style.opacity = String(local);
-      bar.setAttribute("transform", `translate(${x} 72) scale(1 ${sy.toFixed(4)}) translate(${-x} -72)`);
-    });
-
-    const lettersIn = smoother(span(t, 0.65, 1.25));
-    this.letters.style.opacity = String(lettersIn);
-    this.letters.setAttribute("letter-spacing", lerp(28, 21, easeOutCubic(span(t, 0.65, 1.3))).toFixed(2));
-
-    const subIn = smoother(span(t, 0.55, 1.15));
-    const subOut = 1 - smoother(span(t, 1.4, 1.85));
-    const subEl = this.el(".boot-sub");
-    subEl.style.opacity = String(subIn * subOut);
-    subEl.style.letterSpacing = `${lerp(0.46, 0.32, easeOutCubic(span(t, 0.55, 1.25))).toFixed(3)}em`;
-    subEl.style.transform = `translate(-50%, ${lerp(10, 0, subIn).toFixed(2)}px)`;
-
-    // -------------------------------------------------------------------------
-    // ACT 2 (1.65s – 3.90s): Astrolabe concentric orbit rings & smooth lock-in
-    // -------------------------------------------------------------------------
-    const scanIn = smoother(span(t, 1.65, 2.25));
-    const scanOut = 1 - smoother(span(t, 3.28, 3.92));
-    const scanAlpha = scanIn * scanOut;
-    const scanEl = this.el(".scan");
-    scanEl.style.opacity = String(scanAlpha);
-
-    if (scanAlpha > 0.001) {
-      const p = easeOutQuint(span(t, 1.65, 3.55));
-      const closeOut = smoother(span(t, 3.28, 3.92));
-      const scale = lerp(1.06, 1, p) * lerp(1, 0.94, closeOut);
-      this.scanGroup.setAttribute(
+    if (this.logoMode === "original" && this.contour && this.plus && this.minus) {
+      this.contour.style.strokeDasharray = `${len} ${Math.max(0, 1 - len)}`;
+      this.contour.style.strokeDashoffset = String(-start);
+      this.contour.setAttribute("stroke-width", String(s.logo.strokeWidth));
+      this.plus.style.opacity = this.minus.style.opacity = symScale > 0 ? "1" : "0";
+      this.plus.setAttribute(
         "transform",
-        `translate(960 540) scale(${scale.toFixed(4)}) translate(-960 -540)`,
+        `translate(${s.logo.plusX} 70) rotate(${s.logo.plusAngle}) scale(${symScale}) translate(-69 -70)`,
       );
-
-      // Outer ink ring & light inner arc sweeping smoothly into precision lock
-      const outerR = lerp(420, 248, p);
-      const outerSweep = lerp(0.55, Math.PI * 1.92, p);
-      const outerStart = lerp(2.1, -Math.PI / 2, p);
-      this.ringOuter.setAttribute("d", arc(outerR, outerStart, outerSweep));
-
-      const lightR = lerp(340, 224, p);
-      const lightSweep = lerp(0.4, Math.PI * 1.84, p);
-      const lightStart = lerp(-1.8, Math.PI * 1.35, p);
-      this.ringLight.setAttribute("d", arc(lightR, lightStart, lightSweep));
-
-      // Dual inner counter-arcs
-      const innerR = lerp(142, 92, p);
-      const innerSweep = lerp(0.15, Math.PI * 0.68, easeOutCubic(span(t, 1.75, 3.2)));
-      const innerStart = lerp(-0.5, 2.9, p);
-      this.ringInnerA.setAttribute("d", arc(innerR, innerStart, innerSweep));
-      this.ringInnerB.setAttribute("d", arc(innerR, innerStart + Math.PI, innerSweep));
-
-      // Gentle symmetrical side arcs appearing mid-act
-      const sideP = easeOutCubic(span(t, 2.25, 3.35));
-      const sideSweep = sideP * Math.PI * 1.35;
-      this.ringSideA.style.opacity = String(sideP * 0.72);
-      this.ringSideB.style.opacity = String(sideP * 0.72);
-      this.ringSideA.setAttribute("d", arc(38, -2.4 + sideP * 2.2, sideSweep, 822, 540));
-      this.ringSideB.setAttribute("d", arc(38, 0.75 - sideP * 2.2, sideSweep, 1098, 540));
-
-      // Two warm amber orbit dots decelerating gracefully
-      const orbitR = lerp(240, 174, p);
-      const orbitAngle = lerp(1.1, -3.55, p);
-      const dotR = lerp(0, 6, easeOutCubic(span(t, 1.75, 2.4)));
-      this.orbitDots.forEach((dot, i) => {
-        const a = orbitAngle + i * Math.PI;
-        dot.setAttribute("cx", (960 + Math.cos(a) * orbitR).toFixed(2));
-        dot.setAttribute("cy", (540 + Math.sin(a) * orbitR).toFixed(2));
-        dot.setAttribute("r", dotR.toFixed(2));
+      this.minus.setAttribute("d", `M${-s.logo.minusWidth / 2} 0h${s.logo.minusWidth}`);
+      this.minus.setAttribute(
+        "transform",
+        `translate(${s.logo.minusX} 70) scale(${symScale})`,
+      );
+      if (this.letters && this.letters.textContent !== s.logoLetters)
+        this.letters.textContent = s.logoLetters;
+    } else if (
+      this.logoMode === "minimal" &&
+      this.contour &&
+      this.minimalInner &&
+      this.minimalCross &&
+      this.minimalDot
+    ) {
+      const minReveal = Math.max(0, Math.min(1, len / 0.9725));
+      this.contour.style.strokeDasharray =
+        minReveal >= 0.999 ? "" : `${minReveal.toFixed(4)} ${Math.max(0, 1 - minReveal).toFixed(4)}`;
+      this.contour.style.strokeDashoffset = "0";
+      this.contour.setAttribute("stroke-width", String(Math.min(11, s.logo.strokeWidth * 0.45)));
+      const innerLen = Math.max(0, Math.min(1, minReveal * 1.15 - 0.12));
+      this.minimalInner.style.strokeDasharray =
+        innerLen >= 0.999 ? "" : `${innerLen.toFixed(4)} ${Math.max(0, 1 - innerLen).toFixed(4)}`;
+      this.minimalInner.style.strokeDashoffset = "0";
+      this.minimalCross.style.opacity = symScale > 0.01 ? "1" : "0";
+      this.minimalCross.setAttribute(
+        "transform",
+        `translate(155 72) scale(${symScale.toFixed(3)}) translate(-155 -72)`,
+      );
+      this.minimalDot.style.opacity = symScale > 0.01 ? "1" : "0";
+      this.minimalDot.setAttribute("r", (6 * symScale).toFixed(2));
+      if (this.letters && this.letters.textContent !== s.logoLetters)
+        this.letters.textContent = s.logoLetters;
+    } else if (this.logoMode === "custom") {
+      // bootLogoTrack's steady length plateaus at 0.9725 (reserved for the infinity-loop gap);
+      // normalize to 0..1 so custom SVG strokes close completely and custom PNG fades to full opacity.
+      const reveal = Math.max(0, Math.min(1, len / 0.9725));
+      if (this.customPngImg) {
+        // PNG uses smooth fade-in + subtle gentle scale-up instead of stroke dash.
+        const eased = reveal * reveal * (3 - 2 * reveal);
+        this.customPngImg.style.opacity = String(eased.toFixed(3));
+        this.customPngImg.style.transform = `scale(${(0.92 + 0.08 * eased).toFixed(4)})`;
+      } else if (this.customSvgBox) {
+        const fillFade = Math.max(0, Math.min(1, (reveal - 0.25) / 0.68));
+        const tempStrokeFade = Math.max(0, Math.min(1, 1 - (reveal - 0.45) / 0.55));
+        for (const item of this.customSvgShapes) {
+          item.el.style.strokeDasharray =
+            reveal >= 0.999 ? "" : `${reveal.toFixed(4)} ${Math.max(0, 1 - reveal).toFixed(4)}`;
+          item.el.style.strokeDashoffset = "0";
+          if (item.hasFill) {
+            const baseFill = parseFloat(item.origFillOpacity) || 1;
+            item.el.style.fillOpacity = String((baseFill * fillFade).toFixed(3));
+          }
+          if (!item.hasNativeStroke) {
+            item.el.style.strokeOpacity = String(tempStrokeFade.toFixed(3));
+          } else {
+            item.el.style.strokeOpacity = item.origStrokeOpacity;
+          }
+        }
+      }
+      if (this.customCaption && this.customCaption.textContent !== s.logoLetters) {
+        this.customCaption.textContent = s.logoLetters;
+      }
+    } else if (this.contour) {
+      this.contour.style.strokeDasharray = `${len} ${Math.max(0, 1 - len)}`;
+      this.contour.style.strokeDashoffset = String(-start);
+      this.contour.setAttribute(
+        "stroke-width",
+        String(Math.min(18, s.logo.strokeWidth * 0.72)),
+      );
+      if (this.letters && this.letters.textContent !== s.logoLetters)
+        this.letters.textContent = s.logoLetters;
+      this.eqBars.forEach((bar, i) => {
+        const [x, y, h] = EQ_BARS[i];
+        const cy = y + h / 2;
+        const localScale = Math.max(0, Math.min(1, symScale * 1.12 - i * 0.04));
+        bar.style.opacity = localScale > 0.01 ? "1" : "0";
+        bar.setAttribute(
+          "transform",
+          `translate(${x} ${cy}) scale(1 ${localScale.toFixed(3)}) translate(${-x} ${-cy})`,
+        );
       });
-
-      // Six subtle satellites blooming around the center near lock-in
-      const satBase = span(t, 2.55, 3.35);
-      const satDist = lerp(42, 54, easeOutCubic(satBase));
-      const satAngle = lerp(-0.4, 0.35, easeOutCubic(satBase));
-      this.satellites.forEach((dot, i) => {
-        const sp = smoother(span(satBase, i * 0.08, i * 0.08 + 0.45));
-        const a = satAngle + (i * Math.PI) / 3;
-        dot.setAttribute("cx", (960 + Math.cos(a) * satDist).toFixed(2));
-        dot.setAttribute("cy", (540 + Math.sin(a) * satDist).toFixed(2));
-        dot.setAttribute("r", (sp * 2.6).toFixed(2));
-        dot.style.opacity = String(sp * 0.68);
-      });
-
-      const coreP = smoother(span(t, 2.5, 3.05));
-      this.core.style.opacity = String(coreP * 0.75);
-      this.core.setAttribute("r", (coreP * 3.8).toFixed(2));
-
-      // Center caption glides in with decelerating letter spacing, then softly fades before satellites peak
-      const capIn = smoother(span(t, 1.85, 2.45));
-      const capOut = 1 - smoother(span(t, 2.98, 3.45));
-      const capEl = this.el(".scan-caption");
-      capEl.style.opacity = String(capIn * capOut);
-      capEl.style.letterSpacing = `${lerp(18, 5, easeOutQuint(span(t, 1.85, 3.0))).toFixed(2)}px`;
     }
 
-    // -------------------------------------------------------------------------
-    // ACT 3 (3.55s – 5.80s): Serene welcome typography & current archive preview
-    // -------------------------------------------------------------------------
-    const wIn = smoother(span(t, 3.55, 4.25));
-    const welcomeEl = this.el(".welcome");
-    welcomeEl.style.opacity = String(wIn);
-    welcomeEl.style.transform = `translateY(${lerp(16, 0, easeOutCubic(span(t, 3.55, 4.35))).toFixed(2)}px)`;
+    this.opacity(".auth-status", s.authOpacity);
+    if (this.lastAuth !== s.auth) {
+      this.lastAuth = s.auth;
+      this.el("#auth-message").textContent = s.auth;
+    }
 
-    const hIn = smoother(span(t, 3.55, 4.15));
-    const headEl = this.el(".welcome-heading");
-    headEl.style.opacity = String(hIn);
-    headEl.style.letterSpacing = `${lerp(0.58, 0.42, easeOutCubic(span(t, 3.55, 4.35))).toFixed(3)}em`;
+    this.opacity(".brand", 1);
+    this.el(".brand").style.transform = "none";
+    this.brandLines.forEach((node, i) => {
+      node.style.opacity = String(s.brand[i].opacity);
+      node.style.transform = `translate3d(${s.brand[i].x.toFixed(2)}px, 0, 0)`;
+    });
 
-    const cIn = smoother(span(t, 3.72, 4.42));
-    const compEl = this.el(".welcome-company");
-    compEl.style.opacity = String(cIn);
-    compEl.style.transform = `translateY(${lerp(10, 0, easeOutCubic(span(t, 3.72, 4.48))).toFixed(2)}px)`;
+    this.opacity(".powered", s.poweredLetters > 0);
+    this.el(".powered").style.clipPath =
+      `inset(0 ${(100 * (1 - s.poweredLetters / 19)).toFixed(2)}% 0 0)`;
 
-    const ruleP = easeOutQuint(span(t, 3.9, 4.7));
-    this.el(".welcome-rule").style.transform = `scaleX(${ruleP.toFixed(4)})`;
+    this.opacity(".scan", s.scanVisible);
+    if (s.scanVisible) this.renderScan(s);
 
-    const dbIn = smoother(span(t, 4.02, 4.62));
-    const dbEl = this.el(".welcome-database");
-    dbEl.style.opacity = String(dbIn);
+    const welcomeAlpha = s.welcomeVisible ? s.welcomeOpacity : 0;
+    this.opacity(".welcome", welcomeAlpha);
+    this.el(".welcome").style.transform = `scale(${s.welcomeScale.toFixed(4)})`;
+    this.el(".welcome").style.filter =
+      s.exit > 0.001 ? `blur(${(s.exitBlur * 0.85).toFixed(2)}px)` : "";
+    this.opacity(".welcome-panel", s.welcomePanel);
+    this.opacity(".welcome-heading", 1);
+    const invertHead = s.welcomePanel > 0.45 && s.welcomeInk < 0.5;
+    this.el(".welcome-heading").style.color = invertHead
+      ? "var(--boot-ink-inv)"
+      : "var(--boot-ink)";
+    this.el(".welcome-heading").style.opacity = String(
+      s.welcomePanel > 0
+        ? Math.max(0.2, 1 - s.welcomePanel * 0.35 + s.welcomeInk * 0.35)
+        : 1,
+    );
+    this.el(".welcome-company").style.opacity = String(
+      s.companyVisible ? (s.companyMask ? 0.65 : 1) : 0,
+    );
+    const hiSpan = this.companyInk[1]?.querySelector<HTMLElement>("span");
+    if (hiSpan) hiSpan.style.opacity = s.companyMask ? "0.06" : "1";
+    this.el(".welcome-highlight").style.clipPath =
+      `inset(0 ${(100 * (1 - s.highlight)).toFixed(2)}% 0 0)`;
+    this.opacity(".welcome-database", s.databaseOpacity);
+    this.opacity(".welcome-logo", s.welcomeLogo);
+    const mediaBox = this.el(".welcome-media");
+    if (mediaBox.dataset.active === "true") {
+      mediaBox.style.opacity = String(s.databaseOpacity * (1 - s.exit));
+    }
+    this.opacity(".boot-white", s.white);
+    return s;
+  }
 
-    const wlIn = smoother(span(t, 4.12, 4.75));
-    const wlEl = this.el(".welcome-logo");
-    wlEl.style.opacity = String(wlIn);
-    wlEl.style.transform = `scale(${lerp(0.94, 1, easeOutCubic(span(t, 4.12, 4.8))).toFixed(4)})`;
+  private renderScan(s: ReturnType<typeof bootMotion>) {
+    const { scan } = s;
+    const r = scan.radius;
+    this.scanGroup.setAttribute(
+      "transform",
+      `translate(960 540) scale(${s.ringScale}) translate(-960 -540)`,
+    );
+    this.scanGroup.style.opacity = String(s.ringOpacity);
+    this.scanGroup.style.filter = s.ringBlur > 0 ? `blur(${s.ringBlur}px)` : "";
 
-    const mediaIn = smoother(span(t, 4.28, 4.92));
-    const mediaEl = this.el(".welcome-media");
-    mediaEl.style.opacity = String(mediaIn);
-    mediaEl.style.transform = `translateY(${lerp(14, 0, easeOutCubic(span(t, 4.28, 4.98))).toFixed(2)}px)`;
+    this.scanPaths[0].setAttribute("d", arc(r, scan.outerStart, scan.outerSweep));
+    this.scanPaths[0].setAttribute("stroke-width", "2.4");
+    this.scanPaths[1].setAttribute(
+      "d",
+      arc(scan.whiteRadius, scan.whiteStart, scan.whiteSweep),
+    );
+    this.scanPaths[1].setAttribute("stroke-width", "4");
+    const inner = scan.innerStart;
+    this.scanPaths[2].setAttribute(
+      "d",
+      arc(scan.innerRadius, inner, scan.innerSweep),
+    );
+    this.scanPaths[3].setAttribute(
+      "d",
+      arc(scan.innerRadius, inner + Math.PI, scan.innerSweep),
+    );
+    s.scanOrbit.sides.forEach((side, i) => {
+      this.scanPaths[i + 4].setAttribute(
+        "d",
+        arc(side.radius, side.start, side.sweep, side.x, side.y),
+      );
+      this.scanPaths[i + 4].style.opacity = s.scanOrbit.sideVisible ? "1" : "0";
+    });
+    s.scanOrbit.satellites.forEach((point, i) => {
+      const dot = this.satellites[i];
+      dot.setAttribute("cx", point.x.toFixed(2));
+      dot.setAttribute("cy", point.y.toFixed(2));
+      dot.setAttribute("r", point.radius.toFixed(2));
+    });
+    this.core.style.opacity = s.ornament ? "1" : "0";
+    this.core.setAttribute("r", s.coreRadius.toFixed(2));
+
+    const orbit = scan.orbit;
+    this.orbitDots.forEach((dot, i) => {
+      dot.setAttribute(
+        "cx",
+        (960 + Math.cos(orbit + i * Math.PI) * scan.orbitRadius).toFixed(2),
+      );
+      dot.setAttribute(
+        "cy",
+        (540 + Math.sin(orbit + i * Math.PI) * scan.orbitRadius).toFixed(2),
+      );
+      dot.setAttribute("r", scan.dotRadius.toFixed(2));
+    });
+    this.caps.forEach((cap, i) => {
+      const angle = i ? scan.whiteStart : scan.outerStart + scan.outerSweep;
+      const radius = i ? scan.whiteRadius : r;
+      cap.setAttribute("cx", (960 + Math.cos(angle) * radius).toFixed(2));
+      cap.setAttribute("cy", (540 + Math.sin(angle) * radius).toFixed(2));
+      cap.setAttribute("r", (i ? scan.whiteCap : scan.blackCap).toFixed(2));
+    });
+
+    const caption = this.el(".scan-caption");
+    caption.style.opacity = String(s.permissionOpacity);
+    caption.style.letterSpacing = `${s.scanTracking.toFixed(2)}px`;
+    caption.style.fontSize = `${s.scanFont}px`;
   }
 
   reset() {
     [".brand", ".powered"].forEach((key) =>
       this.el(key).removeAttribute("style"),
     );
+    this.brandLines.forEach((node) => node.removeAttribute("style"));
+    this.el(".powered").innerHTML = this.poweredHTML;
   }
 }

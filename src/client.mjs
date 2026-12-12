@@ -4,7 +4,7 @@ const label = {'zh-CN':'莱茵生命',en:'Rhine Lab'}
 export default function activate(folium) {
   if (folium.env?.context && folium.env.context !== 'main') return
   let active, autoTimer, opened=false
-  const prefs = {boot:true, dark:false, quality:'high', rhythm:'wave', entrance:'sea', typeface:'lab', ambient:true, adaptiveColor:true, spineLyric:false}
+  const prefs = {boot:true, dark:false, quality:'high', aaStyle:'crisp', rhythm:'wave', entrance:'sea', typeface:'lab', ambient:true, spineLyric:false, uiStyle:'pv', logoPreset:'default'}
   function mount(container) {
     opened=true
     clearTimeout(autoTimer)

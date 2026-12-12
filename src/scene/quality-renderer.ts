@@ -2,7 +2,9 @@ import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { SMAAPass } from "three/examples/jsm/postprocessing/SMAAPass.js";
+import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { FXAAShader } from "three/examples/jsm/shaders/FXAAShader.js";
 import { renderDimensions, type RenderQuality } from "./render-quality";
 
 export function applyTextureQuality(
@@ -33,6 +35,37 @@ export function applyTextureQuality(
   }
 }
 
+export function createAntialiasedComposer(
+  renderer: THREE.WebGLRenderer,
+  width = 1,
+  height = 1,
+) {
+  const maxSamples = renderer.capabilities.isWebGL2
+    ? renderer.capabilities.maxSamples || 0
+    : 0;
+  const target = new THREE.WebGLRenderTarget(
+    Math.max(1, width),
+    Math.max(1, height),
+    {
+      samples: Math.min(8, maxSamples),
+    },
+  );
+  return new EffectComposer(renderer, target);
+}
+
+export function createFxaaPass() {
+  return new ShaderPass(FXAAShader);
+}
+
+export function updateFxaaResolution(
+  pass: ShaderPass,
+  width: number,
+  height: number,
+) {
+  const res = pass.uniforms?.resolution?.value as THREE.Vector2 | undefined;
+  if (res) res.set(1 / Math.max(1, width), 1 / Math.max(1, height));
+}
+
 export function resizeQuality(
   renderer: THREE.WebGLRenderer,
   composer: EffectComposer,
@@ -49,7 +82,7 @@ export function resizeQuality(
     host.getBoundingClientRect().width / width,
     devicePixelRatio,
     renderer.capabilities.maxTextureSize,
-    superPerformance ? 921_600 : 4_147_200,
+    superPerformance ? 921_600 : 6_220_800,
   );
   renderer.setPixelRatio(dimensions.ratio);
   renderer.setSize(width, height);
@@ -74,10 +107,13 @@ export function createViewerPipeline(
   scene: THREE.Scene,
   camera: THREE.Camera,
 ) {
-  const composer = new EffectComposer(renderer);
+  const composer = createAntialiasedComposer(renderer);
   const smaa = new SMAAPass();
+  const fxaa = createFxaaPass();
+  fxaa.enabled = false;
   composer.addPass(new RenderPass(scene, camera));
   composer.addPass(smaa);
   composer.addPass(new OutputPass());
-  return { composer, smaa };
+  composer.addPass(fxaa);
+  return { composer, smaa, fxaa };
 }
