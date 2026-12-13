@@ -1,6 +1,6 @@
 // Folium DTOs contain no cover field. Match read-only album metadata where available.
 export const key=s=>JSON.stringify([s?.source,s?.id??[s?.title,s?.artist]])
-const safeCover=url=>typeof url==='string' && /^(https?:|blob:|data:image\/|folia-[a-z-]+:)/i.test(url)?url:''
+export const safeCover=url=>typeof url==='string' && /^(https?:|blob:|folia-[a-z-]+:|data:image\/(?!svg\+xml))/i.test(url)?url:''
 export function readQueue(pb,raw){
   const songs=raw.playQueue??[]
   const first=pb.getQueue({offset:0,limit:500})

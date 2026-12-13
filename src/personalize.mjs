@@ -4,8 +4,7 @@ export const DEFAULT_LIGHT_ACCENT = '#c9621d'
 export const DEFAULT_DARK_ACCENT = '#f2a35e'
 
 export const CURATED_PALETTE = [
-  { id: 'auto', label: '跟随 AI', hex: '' },
-  { id: 'rhine', label: '莱茵橙', hex: '#c9621d' },
+  { id: 'auto', label: '莱茵橙', hex: '' },
   { id: 'glacier', label: '冰湖蓝', hex: '#2e7d9b' },
   { id: 'pine', label: '松烟绿', hex: '#3d7a5c' },
   { id: 'dusk', label: '暮霭紫', hex: '#7c5ca8' },
@@ -102,13 +101,13 @@ export function hexToRgba(hex, alpha) {
   return `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${alpha})`
 }
 
-export function resolveMoodAccent({ customAccent, aiTheme, adaptive, dark }) {
+export function resolveMoodAccent({ customAccent, aiTheme, adaptive = false, dark }) {
   const raw = customAccent || (adaptive ? aiTheme?.accentColor : '') || ''
   const accent = refineAccent(raw, dark)
   return {
     accent,
-    soft: hexToRgba(accent, dark ? 0.17 : 0.12),
-    glow: hexToRgba(accent, dark ? 0.16 : 0.09),
+    soft: hexToRgba(accent, dark ? 0.16 : 0.12),
+    glow: hexToRgba(accent, dark ? 0.11 : 0.06),
   }
 }
 
@@ -155,6 +154,7 @@ export class ArchiveVault {
   constructor(storage) {
     this.storage = storage
     this.notes = Object.create(null)
+    this.customLogo = null
     this.prefsTimer = 0
     this.notesTimer = 0
     this.pendingPrefs = null
@@ -167,28 +167,55 @@ export class ArchiveVault {
       if (savedPrefs && typeof savedPrefs === 'object') {
         // Older versions saved floatingLyric=true even for unrelated settings changes.
         // Require an explicit choice for the optional print on the cassette.
-        for (const k of ['dark', 'quality', 'rhythm', 'entrance', 'typeface', 'ambient', 'adaptiveColor', 'spineLyric']) {
+        for (const k of ['dark', 'quality', 'aaStyle', 'rhythm', 'entrance', 'typeface', 'ambient', 'spineLyric', 'uiStyle', 'logoPreset']) {
           if (savedPrefs[k] !== undefined) prefs[k] = savedPrefs[k]
         }
+        if (prefs.aaStyle !== undefined) prefs.aaStyle = prefs.aaStyle === 'soft' ? 'soft' : 'crisp'
       }
       const savedNotes = await this.storage.get('songNotes')
       if (savedNotes && typeof savedNotes === 'object') {
         this.notes = Object.assign(Object.create(null), savedNotes)
       }
+      const savedLogo = await this.storage.get('customLogo')
+      if (savedLogo && typeof savedLogo === 'object' && (savedLogo.kind === 'svg' || savedLogo.kind === 'png') && typeof savedLogo.data === 'string') {
+        this.customLogo = {
+          kind: savedLogo.kind,
+          data: savedLogo.data,
+          name: String(savedLogo.name || '自定义标志').slice(0, 80),
+          ...(savedLogo.viewBox ? { viewBox: String(savedLogo.viewBox) } : {}),
+        }
+      }
     } catch {}
+  }
+  getCustomLogo() {
+    return this.customLogo
+  }
+  setCustomLogo(logoData) {
+    this.customLogo = logoData ? {
+      kind: logoData.kind,
+      data: logoData.data,
+      name: String(logoData.name || '自定义标志').slice(0, 80),
+      ...(logoData.viewBox ? { viewBox: String(logoData.viewBox) } : {}),
+    } : null
+    if (this.storage?.set) {
+      Promise.resolve(this.storage.set('customLogo', this.customLogo)).catch(() => {})
+    }
   }
   savePrefs(prefs) {
     if (!this.storage?.set) return
     clearTimeout(this.prefsTimer)
+    const validPresets = ['default', 'original', 'minimal', 'custom']
     const snapshot = {
       dark: !!prefs.dark,
       quality: prefs.quality,
+      aaStyle: prefs.aaStyle === 'soft' ? 'soft' : 'crisp',
       rhythm: prefs.rhythm,
       entrance: prefs.entrance,
       typeface: prefs.typeface,
       ambient: prefs.ambient !== false,
-      adaptiveColor: prefs.adaptiveColor !== false,
       spineLyric: prefs.spineLyric === true,
+      uiStyle: prefs.uiStyle === 'card' ? 'card' : 'pv',
+      logoPreset: validPresets.includes(prefs.logoPreset) ? prefs.logoPreset : 'default',
     }
     this.pendingPrefs = snapshot
     this.prefsTimer = setTimeout(() => {
@@ -198,17 +225,23 @@ export class ArchiveVault {
     }, 220)
   }
   getSong(key) {
-    return (key && this.notes[key]) ? this.notes[key] : { note: '', mood: '', accent: '', eqPreset: '' }
+    const raw = (key && this.notes[key]) ? this.notes[key] : null
+    return {
+      mood: raw?.mood || '',
+      accent: raw?.accent || '',
+      eqPreset: raw?.eqPreset || '',
+    }
   }
   patchSong(key, patch) {
     if (!key) return
     const next = { ...this.getSong(key), ...patch }
-    next.note = String(next.note || '').slice(0, 240)
-    next.mood = String(next.mood || '').slice(0, 24)
-    next.accent = parseHex(next.accent) ? next.accent : ''
-    next.eqPreset = String(next.eqPreset || '').slice(0, 24)
-    if (!next.note && !next.mood && !next.accent && !next.eqPreset) delete this.notes[key]
-    else this.notes[key] = next
+    const clean = {
+      mood: String(next.mood || '').slice(0, 24),
+      accent: parseHex(next.accent) ? next.accent : '',
+      eqPreset: String(next.eqPreset || '').slice(0, 24),
+    }
+    if (!clean.mood && !clean.accent && !clean.eqPreset) delete this.notes[key]
+    else this.notes[key] = clean
     if (!this.storage?.set) return
     clearTimeout(this.notesTimer)
     const entries = Object.entries(this.notes).slice(-400)

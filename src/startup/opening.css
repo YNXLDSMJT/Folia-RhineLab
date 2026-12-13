@@ -1,18 +1,23 @@
-/* Folia-RhineLab opening sequence styles: light/dark adaptive, seamless full-bleed, refined typography. */
+/* Folia-RhineLab opening sequence styles aligned with RhineLabUI 25fps choreography.
+ * Supports light & dark adaptive themes, full-bleed stage, and clean system typography.
+ */
 .opening{
-  --boot-bg-1:#efece6;
-  --boot-bg-2:#e7e3dc;
-  --boot-bg-3:#e2ddd5;
-  --boot-ink:#242822;
-  --boot-muted:rgba(36,40,34,.58);
-  --boot-subtle:rgba(36,40,34,.36);
-  --boot-line:rgba(36,40,34,.14);
+  --boot-bg-1:#ebe8e2;
+  --boot-bg-2:#e5e2dc;
+  --boot-bg-3:#e2ded8;
+  --boot-ink:#141713;
+  --boot-ink-inv:#f3f1ec;
+  --boot-panel:#121411;
+  --boot-white:#f4f2ed;
+  --boot-muted:rgba(20,23,19,.62);
+  --boot-subtle:rgba(20,23,19,.38);
+  --boot-line:rgba(20,23,19,.14);
   --boot-accent:#c9621d;
-  --boot-light-arc:rgba(255,253,249,.82);
+  --boot-light-arc:rgba(255,253,249,.88);
   --boot-curve:rgba(255,255,255,.55);
-  --boot-card:rgba(250,248,243,.72);
+  --boot-card:rgba(250,248,243,.78);
   z-index:12;
-  background:radial-gradient(ellipse at 50% 46%,var(--boot-bg-1) 0%,var(--boot-bg-2) 68%,var(--boot-bg-3) 100%);
+  background:radial-gradient(ellipse at 51% 48%,var(--boot-bg-1) 0%,var(--boot-bg-2) 74%,var(--boot-bg-3) 100%);
   color:var(--boot-ink);
   will-change:opacity
 }
@@ -21,17 +26,20 @@
   --boot-bg-2:#171b19;
   --boot-bg-3:#121614;
   --boot-ink:#ecefe9;
-  --boot-muted:rgba(236,239,233,.6);
-  --boot-subtle:rgba(236,239,233,.36);
-  --boot-line:rgba(236,239,233,.14);
+  --boot-ink-inv:#151815;
+  --boot-panel:#ecefe9;
+  --boot-white:#1a1e1c;
+  --boot-muted:rgba(236,239,233,.64);
+  --boot-subtle:rgba(236,239,233,.38);
+  --boot-line:rgba(236,239,233,.15);
   --boot-accent:#f2a35e;
-  --boot-light-arc:rgba(242,163,94,.42);
+  --boot-light-arc:rgba(242,163,94,.48);
   --boot-curve:rgba(236,239,233,.07);
-  --boot-card:rgba(28,33,30,.72)
+  --boot-card:rgba(28,33,30,.78)
 }
 .opening-bg{
   position:absolute;inset:-6%;width:112%;height:112%;
-  pointer-events:none;opacity:.42;will-change:transform
+  pointer-events:none;opacity:.38;will-change:transform
 }
 .opening-bg svg{width:100%;height:100%;display:block}
 .opening-bg g{stroke:var(--boot-curve)}
@@ -48,103 +56,154 @@
 .rhine-startup-stage .boot *,.rhine-startup-stage .brand,.rhine-startup-stage .powered{transition:none;animation:none}
 
 .rhine-startup-stage .brand{
-  position:absolute;left:76px;top:72px;z-index:5;
-  line-height:1.15;user-select:none;white-space:nowrap
+  position:absolute;left:64px;top:96px;z-index:5;
+  line-height:1.1;user-select:none;white-space:nowrap;opacity:0
 }
 .rhine-startup-stage .brand h1{
-  font-size:32px;letter-spacing:.14em;line-height:1.1;margin:0;
-  font-weight:540;color:var(--boot-ink)
+  font-size:38px;letter-spacing:.12em;line-height:1.08;margin:0;
+  font-weight:650;color:var(--boot-ink);opacity:0
 }
 .rhine-startup-stage .brand>div{
-  margin-top:6px;font:400 13px/1.3 var(--code);
-  letter-spacing:.26em;color:var(--boot-muted)
+  margin-top:6px;font:500 15px/1.25 var(--code);
+  letter-spacing:.22em;color:var(--boot-muted);opacity:0
 }
 .rhine-startup-stage .brand p{
-  margin:10px 0 0;font:400 12px/1.2 var(--code);
+  margin:9px 0 0;font:500 14px/1.2 var(--code);
   letter-spacing:.22em;color:var(--boot-subtle);
-  display:flex;align-items:center;gap:12px
+  display:flex;align-items:center;gap:12px;opacity:0
 }
 .rhine-startup-stage .brand p span{
-  color:var(--boot-accent);font-weight:500
+  color:var(--boot-accent);font-weight:650
 }
 
 .rhine-startup-stage .powered{
-  position:absolute;right:76px;bottom:76px;z-index:5;
-  font:400 13px/1 var(--code);letter-spacing:.2em;
+  position:absolute;right:64px;bottom:96px;z-index:5;
+  font:450 15px/1 var(--code);letter-spacing:.18em;
   color:var(--boot-muted);
-  display:flex;align-items:center;gap:8px
+  display:flex;align-items:center;gap:8px;opacity:0
 }
-.rhine-startup-stage .powered b{font-weight:520;color:var(--boot-ink)}
+.rhine-startup-stage .powered b{font-weight:650;color:var(--boot-ink)}
 .rhine-startup-stage .powered i{
-  height:2px;width:24px;border-radius:2px;
-  background:var(--boot-accent);display:inline-block;margin-left:6px
+  height:5px;width:24px;border-radius:1px;
+  background:var(--boot-ink);display:inline-block;margin-left:8px
+}
+
+.rhine-startup-stage .access-text{
+  position:absolute;left:50%;top:532px;width:620px;margin-left:-310px;
+  text-align:center;
+  font:500 20px/1 var(--code);letter-spacing:.24em;
+  color:var(--boot-ink);white-space:nowrap;opacity:0
 }
 
 .rhine-startup-stage .boot-logo{
-  position:absolute;width:264px;height:158px;left:50%;top:48%;
-  opacity:0;color:var(--boot-ink);
-  transform:translate(-50%,-50%)
+  position:absolute;width:296px;height:177px;left:518px;top:454px;
+  opacity:0;color:var(--boot-ink);will-change:transform,opacity
 }
 .rhine-startup-stage .boot-logo svg{width:100%;height:100%;overflow:visible}
-.rhine-startup-stage .boot-logo svg text{fill:var(--boot-muted);font-weight:500}
-.rhine-startup-stage .boot-sub{
-  position:absolute;left:50%;top:calc(48% + 108px);
-  font:400 12.5px/1 var(--code);letter-spacing:.36em;
-  color:var(--boot-muted);white-space:nowrap;opacity:0;
-  transform:translate(-50%,0)
+.rhine-startup-stage .boot-logo svg text{fill:var(--boot-ink);font-weight:650}
+.rhine-startup-stage .boot-logo-custom{
+  width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px
+}
+.rhine-startup-stage .boot-logo-custom svg{
+  width:250px;height:132px;max-width:250px;max-height:132px;display:block;color:var(--boot-ink)
+}
+.rhine-startup-stage .boot-logo-custom img{
+  max-width:250px;max-height:132px;width:auto;height:auto;object-fit:contain;display:block
+}
+.rhine-startup-stage .boot-custom-cap{
+  font:700 15px/1 var(--code);letter-spacing:18px;padding-left:18px;color:var(--boot-ink);white-space:nowrap;min-height:16px
+}
+.rhine-startup-stage .welcome-logo .custom-logo-wrap{
+  width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px
+}
+.rhine-startup-stage .welcome-logo .custom-logo-wrap svg{
+  width:156px;height:82px;max-width:156px;max-height:82px;display:block;color:var(--boot-ink)
+}
+.rhine-startup-stage .welcome-logo .custom-logo-wrap img{
+  max-width:156px;max-height:82px;width:auto;height:auto;object-fit:contain;display:block
+}
+.rhine-startup-stage .welcome-logo .custom-logo-cap{
+  font:600 10px/1 var(--code);letter-spacing:.36em;padding-left:.36em;color:var(--boot-muted)
+}
+
+.rhine-startup-stage .auth-status{
+  position:absolute;left:932px;top:524px;
+  font:500 22px/1 var(--code);letter-spacing:.12em;
+  color:var(--boot-ink);
+  display:flex;align-items:center;gap:12px;white-space:nowrap;opacity:0
+}
+.rhine-startup-stage .auth-status>span:first-child{
+  font-size:15px;color:var(--boot-accent)
+}
+.rhine-startup-stage .auth-status i{
+  width:3px;height:22px;background:var(--boot-ink);
+  animation:rhine-boot-blink .8s steps(1) infinite !important
+}
+@keyframes rhine-boot-blink{
+  0%,49%{opacity:1}
+  50%,100%{opacity:0}
 }
 
 .rhine-startup-stage .scan{
-  position:absolute;inset:0;width:1920px;height:1080px;
-  opacity:0
+  position:absolute;inset:0;width:1920px;height:1080px;opacity:0
 }
 .rhine-startup-stage .scan svg{width:100%;height:100%}
 .rhine-startup-stage .scan>span{
   position:absolute;inset:0;
   display:flex;align-items:center;justify-content:center;
-  font:400 20px/1 var(--code);
+  font:500 26.5px/1 var(--code);
   color:var(--boot-ink);white-space:nowrap
 }
 
-/* Welcome showcase */
+.rhine-startup-stage .welcome-panel{
+  position:absolute;inset:0;
+  background:var(--boot-panel);opacity:0;pointer-events:none;z-index:1
+}
+
+/* Welcome showcase aligned with RhineLabUI inverted highlight wipe */
 .rhine-startup-stage .welcome{
-  position:absolute;left:50%;top:312px;width:720px;margin-left:-360px;
-  text-align:center;opacity:0;
-  display:flex;flex-direction:column;align-items:center
+  position:absolute;left:50%;top:322px;width:820px;margin-left:-410px;
+  text-align:center;opacity:0;z-index:2;
+  display:flex;flex-direction:column;align-items:center;
+  transform-origin:center 160px;will-change:transform,opacity,filter
 }
 .rhine-startup-stage .welcome-heading{
-  font:400 15px/1 var(--code);letter-spacing:.44em;
-  color:var(--boot-muted);margin-bottom:20px;white-space:nowrap
+  font:600 44px/1.1 var(--brand-font);letter-spacing:.14em;padding-left:.14em;
+  color:var(--boot-ink);margin-bottom:10px;white-space:nowrap
 }
 .rhine-startup-stage .welcome-company{
-  position:relative;display:inline-grid;place-items:center;
-  padding:4px 12px 14px
+  position:relative;display:inline-grid;place-items:center;opacity:0
 }
 .rhine-startup-stage .welcome-company strong{
-  display:block;
-  font:500 60px/1.08 var(--brand-font);
-  letter-spacing:.24em;padding-left:.24em;
-  white-space:nowrap;color:var(--boot-ink)
+  display:inline-block;
+  font:700 54px/1.04 var(--brand-font);
+  letter-spacing:.14em;padding:7px 22px 9px calc(22px + .14em);
+  white-space:nowrap
 }
-.rhine-startup-stage .welcome-rule{
-  position:absolute;left:14%;right:14%;bottom:0;height:2px;
-  border-radius:2px;background:var(--boot-accent);
-  transform:scaleX(0);transform-origin:center center
+.rhine-startup-stage .welcome-company-base{
+  color:var(--boot-ink);background:transparent
+}
+.rhine-startup-stage .welcome-highlight{
+  position:absolute;inset:0;display:grid;place-items:center;
+  clip-path:inset(0 100% 0 0);pointer-events:none
+}
+.rhine-startup-stage .welcome-highlight strong{
+  background:var(--boot-ink);color:var(--boot-ink-inv)
 }
 .rhine-startup-stage .welcome-database{
-  margin-top:20px;
-  font:400 14px/1.2 var(--code);letter-spacing:.28em;
-  color:var(--boot-muted);white-space:nowrap
+  margin-top:14px;
+  font:600 20px/1.2 var(--code);letter-spacing:.26em;padding-left:.26em;
+  color:var(--boot-ink);white-space:nowrap;opacity:0
 }
 .rhine-startup-stage .welcome-logo{
-  width:136px;height:81px;margin-top:34px;
+  width:184px;height:110px;margin-top:42px;
   color:var(--boot-ink);opacity:0
 }
 .rhine-startup-stage .welcome-logo svg{width:100%;height:100%}
 .rhine-startup-stage .welcome-logo svg text{fill:var(--boot-muted)}
 
 .rhine-startup-stage .welcome-media{
-  margin-top:36px;min-width:340px;max-width:520px;
+  margin-top:34px;min-width:340px;max-width:520px;
   display:flex;align-items:center;gap:16px;
   padding:12px 18px 12px 12px;
   border-radius:12px;
@@ -165,13 +224,18 @@
 .rhine-startup-stage .welcome-media-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:opacity .35s ease}
 .rhine-startup-stage .welcome-media-copy{min-width:0;display:flex;flex-direction:column;gap:4px}
 .rhine-startup-stage .welcome-media-copy small{
-  font:400 10px/1 var(--code);letter-spacing:.2em;color:var(--boot-accent)
+  font:500 10px/1 var(--code);letter-spacing:.2em;color:var(--boot-accent)
 }
 .rhine-startup-stage .welcome-media-copy strong{
-  display:block;font:480 18px/1.2 var(--heading);letter-spacing:.02em;
+  display:block;font:520 18px/1.2 var(--heading);letter-spacing:.02em;
   color:var(--boot-ink);overflow:hidden;white-space:nowrap;text-overflow:ellipsis
 }
 .rhine-startup-stage .welcome-media-copy em{
   font:400 13px/1.2 var(--body);font-style:normal;
   color:var(--boot-muted);overflow:hidden;white-space:nowrap;text-overflow:ellipsis
+}
+
+.rhine-startup-stage .boot-white{
+  position:absolute;inset:-40px;z-index:6;
+  background:var(--boot-white);opacity:0;pointer-events:none
 }

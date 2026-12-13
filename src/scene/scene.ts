@@ -9,6 +9,10 @@ import {
 import { CassetteMechanism } from './cassette-mechanism'
 import * as THREE from "three";
 import { ArchiveVisibility } from "./archive-visibility";
+import {
+  ArchiveDrawCoverage,
+  ArchiveShadowCoverage,
+} from "./archive-draw-coverage";
 import { InstanceUpdates } from "./instance-updates";
 import { RenderState } from "./render-state";
 import { SharedDepthAO, SharedDepthBokeh } from "./shared-depth";
@@ -30,7 +34,13 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { BokehPass } from "three/examples/jsm/postprocessing/BokehPass.js";
 import { SMAAPass } from "three/examples/jsm/postprocessing/SMAAPass.js";
 import { normalizeQuality, type RenderQuality } from "./render-quality";
-import { applyTextureQuality, resizeQuality } from "./quality-renderer";
+import {
+  applyTextureQuality,
+  createAntialiasedComposer,
+  createFxaaPass,
+  resizeQuality,
+  updateFxaaResolution,
+} from "./quality-renderer";
 import { CardAppearance } from "./appearance";
 import { configureInternalOptics } from "./internal-optics";
 import { DecryptionController } from "./decryption";
@@ -185,6 +195,9 @@ export class ArchiveScene {
     this.returnY = null;
     this.reveal = this.targetReveal;
     this.entranceWave = undefined;
+    this.launch = null;
+    this.explodeSpread = 0;
+    this.applyModelSpread(0);
     this.snapCamera = true;
     this.renderState.invalidate();
   }
@@ -214,6 +227,8 @@ export class ArchiveScene {
     this.inputEvents.abort();
     this.cancelPointer();
     const disposedMaterials = disposeThreeTree(this.scene);
+    (this.scene.userData.environmentTarget as THREE.WebGLRenderTarget | undefined)?.dispose();
+    this.scene.userData.environmentTarget = undefined;
     this.appearance.disposeSources(disposedMaterials);
     this.labelTexture?.dispose();
     this.mediaCoverTexture?.dispose();
@@ -224,6 +239,7 @@ export class ArchiveScene {
     this.model.clear();
     this.outgoing = [];
     this.instances = [];
+    this.shadowCoverage = undefined;
     this.assemblyTemplate?.then(disposeThreeTree).catch(() => {});
     this.assemblyTemplate = undefined;
     this.light.shadow.map?.dispose();
@@ -369,9 +385,12 @@ export class ArchiveScene {
   private matrixUpdates?: InstanceUpdates;
   private themeUpdates?: InstanceUpdates;
   private renderState = new RenderState();
+  private shadowState = new RenderState();
   private renderedFrames = 0;
   private reusedFrames = 0;
   private visibility = new ArchiveVisibility();
+  private drawCoverage = new ArchiveDrawCoverage();
+  private shadowCoverage?: ArchiveShadowCoverage;
   private instanceCapacity = LOOP_COLUMNS * LOOP_ROWS;
   private drawnCells: ArchiveCell[] = [];
   private extraCoverage = false;
@@ -381,11 +400,48 @@ export class ArchiveScene {
   private model = new THREE.Group();
   private mechanism?: CassetteMechanism;
   private accentHex = "#c9621d";
+  private aaStyle: "crisp" | "soft" = "crisp";
+  private arrayPolymerMat?: THREE.MeshPhysicalMaterial;
+  private arrayIvoryMat?: THREE.MeshPhysicalMaterial;
   setAccentColor(hex: string) {
     if (hex && hex !== this.accentHex) {
       this.accentHex = hex;
-      // Never repaint all 128/256 spine atlas tiles on song selection; only refresh the hero top spine.
+      // Never repaint all 512 spine atlas tiles on song selection; only refresh the hero top spine.
       this.paintTopSpine(this.lastCoverImage);
+    }
+  }
+  setAntialiasStyle(style: "crisp" | "soft") {
+    const next = style === "soft" ? "soft" : "crisp";
+    if (next === this.aaStyle && this.appliedQuality) return;
+    this.aaStyle = next;
+    this.applyAntialiasStyle();
+    this.renderState.invalidate();
+  }
+  private applyAntialiasStyle() {
+    const soft = this.aaStyle === "soft";
+    const wantAA = this.quality.antialias === "smaa";
+    const hwSamples = this.renderer.capabilities.isWebGL2
+      ? this.renderer.capabilities.maxSamples || 0
+      : 0;
+    this.fxaa.enabled = wantAA && soft;
+    this.smaa.enabled = wantAA && (!soft || hwSamples < 4);
+    this.ao.kernelRadius = soft
+      ? this.lightingLook === "refined"
+        ? 0.52
+        : 0.56
+      : this.lightingLook === "refined"
+        ? 0.44
+        : 0.38;
+    this.ao.minDistance = soft ? 0.0028 : 0.001;
+    this.ao.maxDistance = soft ? 0.095 : 0.09;
+    this.light.shadow.radius = soft ? 5.5 : 4.5;
+    if (this.arrayPolymerMat) {
+      this.arrayPolymerMat.roughness = soft ? 0.34 : 0.28;
+      this.arrayPolymerMat.clearcoat = soft ? 0.24 : 0.3;
+      this.arrayPolymerMat.clearcoatRoughness = soft ? 0.38 : 0.25;
+    }
+    if (this.arrayIvoryMat) {
+      this.arrayIvoryMat.roughness = soft ? 0.46 : 0.38;
     }
   }
   private appearance = new CardAppearance();
@@ -445,8 +501,6 @@ export class ArchiveScene {
   } | null = null;
   private explodeSpread = 0;
   private partsExploded = false;
-  private shadowCooldown = 0;
-  private shadowStale = false;
   private archiveMomentum: {
     motion: ArchivePlaneMomentum;
     time: number;
@@ -464,6 +518,23 @@ export class ArchiveScene {
   private labelDirty = false;
   private lastLabelKey = "";
   private labelMark = new Image();
+  private labelMarkUrl = "";
+  setLogoMark(dataUrl: string) {
+    if (!dataUrl || dataUrl === this.labelMarkUrl) return;
+    this.labelMarkUrl = dataUrl;
+    const img = new Image();
+    img.onload = () => {
+      if (this.disposed || this.labelMarkUrl !== dataUrl) return;
+      this.labelMark = img;
+      this.lastLabelKey = "";
+      this.drawLabel(this.selectedRecord);
+      this.renderState.invalidate();
+    };
+    img.onerror = () => {
+      img.onload = img.onerror = null;
+    };
+    img.src = dataUrl;
+  }
   private selectedRecord = 0;
   private playbackMedia?: RhineNowPlaying;
   private mediaArchive?: RhineNowPlaying;
@@ -489,6 +560,7 @@ export class ArchiveScene {
   private quality = normalizeQuality(undefined);
   private appliedQuality = "";
   private smaa = new SMAAPass();
+  private fxaa = createFxaaPass();
   private aoKernelSize = 32;
   private displayHeight = 0;
   private layoutKind = "";
@@ -529,7 +601,10 @@ export class ArchiveScene {
     container.appendChild(this.renderer.domElement);
     this.renderer.domElement.addEventListener(
       "webglcontextrestored",
-      () => this.renderState.invalidate(),
+      () => {
+        this.renderState.invalidate();
+        this.shadowState.invalidate();
+      },
       { signal: this.inputEvents.signal },
     );
     this.scene.background = new THREE.Color("#eae5e1");
@@ -550,7 +625,7 @@ export class ArchiveScene {
     this.light.shadow.mapSize.set(2048, 2048);
     this.light.shadow.normalBias = lightingLook === "refined" ? 0.018 : 0.035;
     this.light.shadow.bias = lightingLook === "refined" ? -0.00012 : -0.0003;
-    this.light.shadow.radius = 4;
+    this.light.shadow.radius = 4.5;
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(200, 200),
       new THREE.MeshStandardMaterial({ color: "#d8c9b9", roughness: 0.95 }),
@@ -564,7 +639,11 @@ export class ArchiveScene {
     this.cameraAim.set(-0.5, 1.1, 0.4);
     this.camera.fov = 6.15;
     this.camera.lookAt(this.cameraAim);
-    this.composer = new EffectComposer(this.renderer);
+    this.composer = createAntialiasedComposer(
+      this.renderer,
+      container.clientWidth,
+      container.clientHeight,
+    );
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.ao = new SharedDepthAO(
       this.scene,
@@ -590,12 +669,20 @@ export class ArchiveScene {
     this.smaa.enabled = false;
     this.composer.addPass(this.smaa);
     this.composer.addPass(new OutputPass());
+    this.fxaa.enabled = false;
+    this.composer.addPass(this.fxaa);
     this.bindPointer();
     this.syncMediaDossier();
   }
   async load(assetUrl = publicAsset("assets/archive-cassette.glb")) {
-    this.labelMark.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(labelMarkSvg)}`;
-    await this.labelMark.decode();
+    const initialMark =
+      this.labelMarkUrl ||
+      `data:image/svg+xml;charset=utf-8,${encodeURIComponent(labelMarkSvg)}`;
+    this.labelMarkUrl = initialMark;
+    this.labelMark.src = initialMark;
+    try {
+      await this.labelMark.decode();
+    } catch {}
     if (this.disposed) return;
     const gltf = await loadCachedGlb(assetUrl);
     if (this.disposed) {
@@ -725,6 +812,7 @@ export class ArchiveScene {
         arrayMat.roughness = 0.28;
         arrayMat.clearcoat = 0.3;
         arrayMat.clearcoatRoughness = 0.25;
+        this.arrayPolymerMat = arrayMat as THREE.MeshPhysicalMaterial;
       }
       if (name === "Optical_Diffuser") arrayMat.color.set("#806447");
       if (name === "Ivory_Edges") {
@@ -733,6 +821,7 @@ export class ArchiveScene {
           this.lightingLook === "refined" ? "#dcc9b0" : "#fff5e9",
         );
         arrayMat.roughness = 0.38;
+        this.arrayIvoryMat = arrayMat as THREE.MeshPhysicalMaterial;
       }
       if (name === "Index_Inlay") {
         arrayMat.color.set("#b6a58e");
@@ -755,6 +844,11 @@ export class ArchiveScene {
       inst.frustumCulled = false;
       this.instances.push(inst);
       this.scene.add(inst);
+    }
+    const shadowSource = this.instances.find((mesh) => mesh.castShadow);
+    if (shadowSource) {
+      this.shadowCoverage = new ArchiveShadowCoverage(shadowSource);
+      this.scene.add(this.shadowCoverage.mesh);
     }
     // The scene uses cloned geometry/materials. Release the loader's originals;
     // cloned materials retain any shared image textures until scene disposal.
@@ -1417,7 +1511,7 @@ export class ArchiveScene {
     }
     this.ao.enabled = quality.aoSamples > 0;
     this.bokeh.enabled = quality.depthOfField > 0;
-    this.smaa.enabled = quality.antialias === "smaa";
+    this.applyAntialiasStyle();
     this.renderer.shadowMap.enabled = quality.shadows > 0;
     const size = Math.min(
       quality.shadows || 1024,
@@ -1568,6 +1662,21 @@ export class ArchiveScene {
     this.pulses.push({ ...cell, time: this.clock });
     this.pulses = this.pulses.slice(-6);
   }
+  private drawLabelMarkContained(
+    c: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+  ) {
+    const nw = this.labelMark.naturalWidth || w;
+    const nh = this.labelMark.naturalHeight || h;
+    if (!nw || !nh) return;
+    const scale = Math.min(w / nw, h / nh);
+    const dw = nw * scale;
+    const dh = nh * scale;
+    c.drawImage(this.labelMark, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+  }
   private drawLabel(index: number) {
     this.selectedRecord = index;
     if (!this.labelTexture) return;
@@ -1623,7 +1732,7 @@ export class ArchiveScene {
       c.fillStyle = "#171713";
       c.font = "600 52px sans-serif";
       c.fillText("MEDIA", 812, 142);
-      c.drawImage(this.labelMark, 810, 242, 170, 80);
+      this.drawLabelMarkContained(c, 810, 242, 170, 80);
       if (media.duration > 0 && !this.mediaFromLibrary) {
         const progress = this.mediaProgressRatio();
         c.fillStyle = "#9b7247";
@@ -1650,7 +1759,7 @@ export class ArchiveScene {
     c.fillStyle = "#171713";
     c.font = "bold 64px sans-serif";
     c.fillText("INFO", 830, 143);
-    c.drawImage(this.labelMark, 790, 242, 210, 98);
+    this.drawLabelMarkContained(c, 790, 242, 210, 98);
     this.labelTexture.needsUpdate = true;
   }
   private ensureInstanceCapacity(required: number) {
@@ -1681,6 +1790,7 @@ export class ArchiveScene {
     this.renderState.invalidate();
     const w = this.container.clientWidth,
       h = this.container.clientHeight;
+    if (w <= 0 || h <= 0) return;
     const kind =
       this.container.closest<HTMLElement>("[data-layout]")?.dataset.layout ??
       "";
@@ -1710,6 +1820,7 @@ export class ArchiveScene {
       this.quality,
       this.superPerformance,
     );
+    updateFxaaResolution(this.fxaa, dimensions.width, dimensions.height);
     this.ao.setSize(
       Math.max(1, Math.floor(dimensions.width * this.quality.aoResolution)),
       Math.max(1, Math.floor(dimensions.height * this.quality.aoResolution)),
@@ -1764,6 +1875,7 @@ export class ArchiveScene {
     if (!this.launch) return;
     this.launch.cancelling = true;
     this.launch.done = false;
+    if (!this.targetDetail) this.decryption.leave();
     this.renderState.invalidate();
   }
 
@@ -1773,6 +1885,7 @@ export class ArchiveScene {
     this.applyModelSpread(0);
     this.targetRotation = 0;
     this.rotation = 0;
+    if (!this.targetDetail) this.decryption.leave();
     this.renderState.invalidate();
   }
 
@@ -2621,6 +2734,7 @@ export class ArchiveScene {
           this.launch = null;
           this.explodeSpread = 0;
           this.applyModelSpread(0);
+          if (!this.targetDetail) this.decryption.leave();
           launchCurves = null;
         }
       } else {
@@ -3001,9 +3115,9 @@ export class ArchiveScene {
       const up = new THREE.Vector3()
         .crossVectors(viewDirection, right)
         .normalize();
-      const width = this.container.clientWidth,
-        height = this.container.clientHeight;
-      const pixelScale = height / framing.span;
+      const width = Math.max(1, this.container.clientWidth),
+        height = Math.max(1, this.container.clientHeight);
+      const pixelScale = Math.max(1e-4, height / framing.span);
       if (framing.portrait) {
         // Keep the preview camera independent of the live lift, wave and rail.
         // Following model.position here would visually cancel those motions.
@@ -3110,6 +3224,8 @@ export class ArchiveScene {
     const hasPresentationDrop = this.presence < 0.9999;
     this.drawnCells = [];
     if (this.relayActive) this.relayPoints.clear();
+    this.drawCoverage.update(this.camera);
+    this.shadowCoverage?.begin();
     this.matrixUpdates ??= new InstanceUpdates(
       this.instances[0].instanceMatrix,
     );
@@ -3128,10 +3244,6 @@ export class ArchiveScene {
         (hasPresentationDrop ? this.presentationDrop(cell) : 0);
       const z = (row - 15.5) * ROW_SPACING + entryZ + this.rail.value;
       if (!fixed && !this.visibility.intersects(x, y, z)) continue;
-      const i = this.drawnCells.length;
-      this.ensureInstanceCapacity(i + 1);
-      this.drawnCells.push(cell);
-      this.themeUpdates?.scalar(i, this.theme.sample(cell, time));
       const slope = field(row + 0.5, lane, sx) - field(row - 0.5, lane, sx);
       this.dummy.position.set(x, y, z);
       this.dummy.rotation.set(slope * 0.024 * (1 - detail) + tiltX, 0, tiltZ);
@@ -3142,10 +3254,18 @@ export class ArchiveScene {
           cell: { ...cell },
           point: new THREE.Vector3(0, 3.5, 0).applyMatrix4(this.dummy.matrix),
         });
+      this.shadowCoverage?.add(this.dummy.matrix);
+      if (!this.drawCoverage.contains(x, y, z)) continue;
+      const i = this.drawnCells.length;
+      this.ensureInstanceCapacity(i + 1);
+      this.drawnCells.push(cell);
+      this.themeUpdates?.scalar(i, this.theme.sample(cell, time));
       this.matrixUpdates!.set(i * 16, this.dummy.matrix.elements);
     }
     const countChanged = this.instances[0].count !== this.drawnCells.length;
-    const matricesChanged = this.matrixUpdates!.commit();
+    const visibleMatricesChanged = this.matrixUpdates!.commit();
+    const shadowMatricesChanged = this.shadowCoverage?.commit() ?? false;
+    const matricesChanged = visibleMatricesChanged || shadowMatricesChanged;
     for (const inst of this.instances) {
       inst.count = this.drawnCells.length;
     }
@@ -3153,10 +3273,26 @@ export class ArchiveScene {
     if (matricesChanged || countChanged) this.boundsDirty = true;
     this.themeUpdates?.commit();
     this.spines ??= new SpineAtlas(this.scene, this.spineInk);
-    if (!this.launch) {
-      const deferAtlasUpload = activeGlide || cameraMoving || liftMoving;
-      this.spines.update(this.drawnCells,this.instances[0],this.catalog,this.selectedCell,matricesChanged || countChanged,this.renderer,deferAtlasUpload);
-    }
+    // Keep spine tile indices locked to the frustum-compacted instanceMatrix even
+    // during launch zoom, while deferring texture uploads cleanly.
+    const strictDeferUpload = Boolean(this.launch);
+    const deferAtlasUpload = activeGlide || cameraMoving || liftMoving;
+    const outgoingProtected = this.outgoing.length
+      ? this.outgoing
+          .map((o) => this.catalog.records[fileAtCell(o.cell, this.catalog)]?.track?.id)
+          .filter((id): id is string => Boolean(id))
+      : undefined;
+    this.spines.update(
+      this.drawnCells,
+      this.instances[0],
+      this.catalog,
+      this.selectedCell,
+      matricesChanged || countChanged,
+      this.renderer,
+      deferAtlasUpload,
+      outgoingProtected,
+      strictDeferUpload,
+    );
     let neighborTop = -Infinity;
     const lane = selectedLane,
       row = selectedRow;
@@ -3202,14 +3338,6 @@ export class ArchiveScene {
     // when its actual inputs are identical, including late textures and materials.
     const state = this.renderState;
     this.scene.updateMatrixWorld();
-    // Only relax AO/shadows during big full-screen transitions (entrance wave / disassembly launch)
-    // so normal card selection & browsing preserve the full frosted-glass & AO luxury look without flicker.
-    const dynamicMotion = Boolean(this.entranceWave || this.launch);
-    const qualityNeedsRestore =
-      !dynamicMotion &&
-      (this.shadowStale ||
-        (this.quality.aoSamples > 0 && !this.ao.enabled) ||
-        this.renderer.transmissionResolutionScale !== this.quality.transmission);
     // A changed instance buffer already proves the image changed. Avoid a
     // material/matrix snapshot on those busy frames; capture when it settles.
     if (
@@ -3218,12 +3346,12 @@ export class ArchiveScene {
       mechActive ||
       Boolean(this.launch) ||
       this.partsExploded ||
-      qualityNeedsRestore ||
       Boolean(this.spines?.hasPendingTexture)
     ) {
       state.invalidate();
     } else {
       state.begin();
+      if (this.spines) state.add(this.spines.stateVersion);
       state.floats(
         ...this.camera.projectionMatrix.elements,
         ...this.camera.matrixWorldInverse.elements,
@@ -3293,31 +3421,34 @@ export class ArchiveScene {
       }
     }
     this.renderedFrames++;
-    // Keep heavy transitions (entrance wave, double-click disassembly, active glide) silky smooth at 60fps
-    // by pausing SSAO, halving screen-space transmission resolution, and pacing shadow map redraws;
-    // full static quality restores immediately on the first settled frame.
-    const wantAO = !dynamicMotion && this.quality.aoSamples > 0;
+    // Maintain consistent full configured quality (AO, soft DOF, transmission, continuous shadows)
+    // throughout entrance waves and transitions so there is never a visible quality pop.
+    const wantAO = this.quality.aoSamples > 0;
     if (this.ao.enabled !== wantAO) this.ao.enabled = wantAO;
-    const wantTransmission = dynamicMotion
-      ? Math.min(this.quality.transmission, 0.5)
-      : this.quality.transmission;
-    if (this.renderer.transmissionResolutionScale !== wantTransmission) {
-      this.renderer.transmissionResolutionScale = wantTransmission;
+    const wantBokeh = this.quality.depthOfField > 0;
+    if (this.bokeh.enabled !== wantBokeh) this.bokeh.enabled = wantBokeh;
+    if (this.renderer.transmissionResolutionScale !== this.quality.transmission) {
+      this.renderer.transmissionResolutionScale = this.quality.transmission;
     }
-    if (dynamicMotion) {
-      if (this.shadowCooldown <= 0) {
-        this.renderer.shadowMap.needsUpdate = true;
-        this.shadowCooldown = 2;
-        this.shadowStale = false;
-      } else {
-        this.shadowCooldown--;
-        this.shadowStale = true;
-      }
-    } else {
-      this.renderer.shadowMap.needsUpdate = true;
-      this.shadowCooldown = 0;
-      this.shadowStale = false;
-    }
+    const shadow = this.shadowState;
+    shadow.begin();
+    shadow.add(
+      this.light.shadow.mapSize.x,
+      Number(this.renderer.shadowMap.enabled),
+    );
+    shadow.floats(
+      ...this.light.matrixWorld.elements,
+      ...this.light.target.matrixWorld.elements,
+    );
+    this.scene.traverseVisible((object) => {
+      if (!(object instanceof THREE.Mesh) || !object.castShadow) return;
+      shadow.add(object.id, object.geometry.id);
+      shadow.floats(...object.matrixWorld.elements);
+      if (object instanceof THREE.InstancedMesh)
+        shadow.add(object.count, object.instanceMatrix.version);
+    });
+    this.renderer.shadowMap.needsUpdate =
+      shadow.end() || this.light.shadow.needsUpdate;
     if (this.superPerformance) this.renderer.render(this.scene, this.camera);
     else this.composer.render();
   }

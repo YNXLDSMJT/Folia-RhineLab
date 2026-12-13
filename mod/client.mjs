@@ -3,7 +3,7 @@ var label = { "zh-CN": "\u83B1\u8335\u751F\u547D", en: "Rhine Lab" };
 function activate(folium) {
   if (folium.env?.context && folium.env.context !== "main") return;
   let active, autoTimer, opened = false;
-  const prefs = { boot: true, dark: false, quality: "high", rhythm: "wave", entrance: "sea", typeface: "lab", ambient: true, adaptiveColor: true, spineLyric: false };
+  const prefs = { boot: true, dark: false, quality: "high", aaStyle: "crisp", rhythm: "wave", entrance: "sea", typeface: "lab", ambient: true, spineLyric: false, uiStyle: "pv", logoPreset: "default" };
   function mount(container) {
     opened = true;
     clearTimeout(autoTimer);
@@ -24,7 +24,7 @@ function activate(folium) {
       if (active === dispose) active = null;
     };
     active = dispose;
-    import("./terminal-927b4b719e3c.mjs").then(({ start }) => {
+    import("./terminal-7b4796708d6e.mjs").then(({ start }) => {
       if (!controller.signal.aborted) return start(root, folium, controller.signal, prefs);
     }).catch((err) => {
       if (controller.signal.aborted) return;

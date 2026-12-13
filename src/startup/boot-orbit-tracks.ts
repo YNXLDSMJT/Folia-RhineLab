@@ -93,8 +93,19 @@ export function scanOrbitTrack(frame: number) {
     values;
   const angle = track(orbitAngle, frame),
     distance = track(orbitRadius, frame);
-  // Grow the core continuously, without the original single-frame flashes.
-  const coreRadius = track(
+  const sourceFrame = Math.floor(frame + 0.00001);
+  // Large core flashes are editorial cuts. The small core then grows gently
+  // as six satellites appear in three-frame steps, with continuing orbit phase.
+  const flash = [546, 547, 549, 550].includes(sourceFrame);
+  const coreRadius = flash
+    ? track(
+        [
+          [546, 42.93],
+          [550, 42.43],
+        ],
+        frame,
+      )
+    : track(
         [
           [545, 0],
           [548, 7.96],

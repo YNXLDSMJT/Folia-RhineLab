@@ -1,0 +1,55 @@
+/* Adapted from RhineLabUI (MIT, LBEILC, 2026) with light/dark theme support. */
+.document-redacted {
+  position: relative;
+}
+
+.document-redaction-window {
+  position: absolute;
+  display: block;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  z-index: 2;
+  border-radius: 2px;
+}
+
+.document-redaction-ink {
+  position: absolute;
+  inset: 0;
+  display: block;
+  background: #20221d;
+  will-change: transform;
+}
+
+.lab.night .document-redaction-ink {
+  background: #e5e8e1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .document-redaction-window {
+    display: none;
+  }
+}
+
+/* Lightweight vertical rolling text transition for continuous archive stepping */
+.roll-host {
+  position: relative;
+  overflow: hidden;
+}
+b.roll-host,
+span.roll-host {
+  display: inline-block;
+  vertical-align: middle;
+}
+.roll-layer {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  will-change: transform, opacity;
+}
+.roll-layer-out {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
