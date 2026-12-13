@@ -1,4 +1,4 @@
-import {fillBands} from './spectrum.mjs'
+import {fillPlaybackPulse} from './spectrum.mjs'
 import {ArchiveScene} from './scene/scene'
 import {ArchiveCatalog} from './scene/data'
 import {wrap} from './scene/archive-loop'
@@ -24,7 +24,7 @@ import {
   validateCustomPngDataUrl,
   isPngMagicBytes,
 } from './scene/brand'
-import {readQueue,collections,key,playItem,localSignals,safeCover} from './queue.mjs'
+import {readQueue,collections,key,playItem,describeSongMeta,safeCover} from './queue.mjs'
 import {
   CURATED_PALETTE,
   EQ_PRESETS,
@@ -326,12 +326,10 @@ export async function start(root,f,signal,prefs){
   let openPopover='',lines=[],line=-1,boot,bootStart=0,arrivalTime=-1,entryTarget=null,previousSong,nowIndex=-1,stageScale=1
   let currentDuration=0,seeking=false,seekRatio=0,aiTheme=null,eqState=null,eqDraft=null,volTimer=0,lastAutoEqKey=''
   let launchState=null,lastMoodCss='',wasGliding=false,glideUiDirty=false,leftForPlayer=false,wasHiddenBox=false,playerFlagTimer=0,returnFrame=0
-  let store
-  try {store=f.internals?.stores?.playback} catch {}
-  const raw=()=>store?.getState()??{}
   const catalog=new ArchiveCatalog(), envelope=new SpectrumEnvelope(), samples=new Float32Array(128)
   const track=()=>catalog.records[selected]?.track
-  const trackCover=t=>t?.coverUrl || (t?.item.index===nowIndex?safeCover(raw().cachedCoverUrl):'') || ''
+  const songCover=song=>safeCover(describeSongMeta(f.omni,song)?.coverUrl||song?.coverUrl)
+  const trackCover=t=>t?.coverUrl || (t?.item?.song?songCover(t.item.song):'') || ''
   if(!f.omni?.searchSongs) text('#empty-hint','在 Folia 播放或添加歌曲到当前队列后，档案阵列会自动展开。')
   const activeKey=()=>songKey(track()?.item?.song||track())
   const playingKey=()=>{
@@ -361,8 +359,6 @@ export async function start(root,f,signal,prefs){
     docDecrypt.clear()
     viewer?.dispose();scan.dispose();scene?.dispose()
   },{once:true})
-  const signals=await localSignals(f)
-  if(signal.aborted) return
 
   function message(s,ms=3000){
     clearTimeout(timeout)
@@ -846,7 +842,7 @@ export async function start(root,f,signal,prefs){
     if(signal.aborted)return
     clearTimeout(refreshTimer)
     const before=track()
-    try {snapshot=readQueue(pb,raw())}catch{
+    try {snapshot=readQueue(pb,f.omni)}catch{
       if(!catalog.collections.length)catalog.update(collections([]))
       refreshTimer=setTimeout(refresh,500);return
     }
@@ -1191,7 +1187,7 @@ export async function start(root,f,signal,prefs){
     currentDuration=s.duration||0
     const currentTrack=catalog.records[nowIndex]?.track
     const inLane=track()?.item.index===nowIndex
-    scene?.setNowPlaying({id:String(nowIndex),listId:inLane?track().listId:(currentTrack?.listId||'queue'),title:s.song?.title||'',artist:s.song?.artist||'',album:s.song?.album||'',coverUrl:currentTrack?.coverUrl||safeCover(raw().cachedCoverUrl)||'',playing,progress:s.position,duration:s.duration})
+    scene?.setNowPlaying({id:String(nowIndex),listId:inLane?track().listId:(currentTrack?.listId||'queue'),title:s.song?.title||'',artist:s.song?.artist||'',album:s.song?.album||'',coverUrl:currentTrack?.coverUrl||songCover(s.song)||'',playing,progress:s.position,duration:s.duration})
     if(inLane)artwork()
     text('#now',s.song?.title||'未播放')
     $('#toggle').classList.toggle('is-playing',playing)
@@ -1201,7 +1197,7 @@ export async function start(root,f,signal,prefs){
     likeBtn.classList.toggle('is-liked',!!s.liked)
     likeBtn.disabled=!s.canLike
     if(!seeking) setBarVisual(currentDuration?s.position/currentDuration:0)
-    displayLyrics(signals.lyricTime?.()??s.position,changed||lastLyricIndex!==nowIndex)
+    displayLyrics(s.position,changed||lastLyricIndex!==nowIndex)
     lastLyricIndex=nowIndex
     return playing
   }
@@ -1222,7 +1218,7 @@ export async function start(root,f,signal,prefs){
     // Folia may deliver lyrics between songChanged and the next playback tick.
     if(key(state.song)!==previousSong){tick=0;return}
     lines=e.lines??[]
-    displayLyrics(signals.lyricTime?.()??state.position,true)
+    displayLyrics(state.position,true)
   }))
   clean.push(f.events.on('playback.songChanged',()=>{tick=0}))
   clean.push(f.events.on('playback.failed',()=>message('Folia 无法播放这首歌，请检查音源')))
@@ -1621,9 +1617,8 @@ export async function start(root,f,signal,prefs){
         if(arrivalTime>=0) scene.update(t)
       }else if(viewer?.isOpen){
         const active=playing&&!reduced&&prefs.rhythm!=='off'
-        const fft=active&&signals.spectrum?.()
-        if(fft?.length){
-          fillBands(fft,samples)
+        if(active){
+          fillPlaybackPulse(t,samples)
           envelope.ingest(samples,t)
         }
         const bands=envelope.update(dt,t,active)
@@ -1631,9 +1626,8 @@ export async function start(root,f,signal,prefs){
         viewer.update(t)
       }else if(ready){
         const active=playing&&!reduced&&prefs.rhythm!=='off'
-        const fft=active&&signals.spectrum?.()
-        if(fft?.length){
-          fillBands(fft,samples)
+        if(active){
+          fillPlaybackPulse(t,samples)
           envelope.ingest(samples,t)
         }
         const bands=envelope.update(dt,t,active)
@@ -1643,7 +1637,7 @@ export async function start(root,f,signal,prefs){
         }
         // Subtle live 8-bar oscilloscope in transport bar
         for(let i=0;i<8;i++){
-          const target=playing?(fft?.length?Math.min(1,(samples[i*6]||0)*1.35+.12):(.18+.22*(.5+.5*Math.sin(t*4.2+i*.9)))):.12
+          const target=playing?(.18+.26*(.5+.5*Math.sin(t*4.2+i*.9))*(.75+.25*Math.sin(t*1.7+i*.4))):0.12
           vizSmooth[i]+=(target-vizSmooth[i])*(1-Math.exp(-dt*14))
           eqVizBars[i].style.transform=`scaleY(${Math.max(.12,vizSmooth[i]).toFixed(3)})`
         }

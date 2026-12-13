@@ -24,7 +24,7 @@ function activate(folium) {
       if (active === dispose) active = null;
     };
     active = dispose;
-    import("./terminal-7b4796708d6e.mjs").then(({ start }) => {
+    import("./terminal-1a0cea66dc2f.mjs").then(({ start }) => {
       if (!controller.signal.aborted) return start(root, folium, controller.signal, prefs);
     }).catch((err) => {
       if (controller.signal.aborted) return;
