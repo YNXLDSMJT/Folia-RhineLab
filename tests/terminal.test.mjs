@@ -982,3 +982,17 @@ test('Folium 2 合规回归：零宿主私有接口、mod.json 元数据完整�
   }
   assert.ok(max>0.1,'播放态应产生温和有效的律动能量')
 })
+
+test('3D 画布防偶发空白回归：0x0 缓冲防护、webglcontextlost 恢复与切回前台强制重绘',()=>{
+  const sceneSrc=readFileSync(new URL('../src/scene/scene.ts',import.meta.url),'utf8')
+  const termSrc=readFileSync(new URL('../src/terminal.mjs',import.meta.url),'utf8')
+  assert.match(sceneSrc,/const initW = Math\.max\(1, container\.clientWidth\)/,'ArchiveScene 构造阶段应防止 0 宽创建残废 FBO')
+  assert.match(sceneSrc,/const initH = Math\.max\(1, container\.clientHeight\)/,'ArchiveScene 构造阶段应防止 0 高创建残废 FBO')
+  assert.match(sceneSrc,/"webglcontextlost"[\s\S]*?event\.preventDefault\(\)/,'必须监听 webglcontextlost 并调用 preventDefault 允许上下文恢复')
+  assert.match(sceneSrc,/"webglcontextrestored"[\s\S]*?this\.spines\?\.flushTexture\(this\.renderer, true\)/,'上下文恢复时应重刷贴图与状态避免白板')
+  assert.match(sceneSrc,/get isContextLost\(\)/,'ArchiveScene 应暴露 isContextLost 供宿主循环监测')
+  assert.match(sceneSrc,/invalidate\(\)/,'ArchiveScene 应暴露 invalidate 强制重绘')
+  assert.match(termSrc,/next\.onContextLost=\(\)=>scheduleRecover\(700\)/,'terminal 应在上下文丢失时触发超时自愈重建')
+  assert.match(termSrc,/listen\(window,'focus'/, '窗口重新聚焦时应触发 wakeScene 强制重绘防清空透明')
+  assert.match(termSrc,/scene\?\.invalidate\(\)/,'切回前台与窗口缩放时应强制失效 RenderState 重绘')
+})

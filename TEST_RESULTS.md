@@ -1,3 +1,18 @@
+# Folia-RhineLab 0.3.2 3D 画布防空白与 WebGL 上下文自愈验证
+
+2026-12-13 修复切页、休眠唤醒或上下文回收时偶发「HUD 正常但 3D 卡片阵列整片空白」问题。
+
+- **根因修复**：
+  - `src/scene/scene.ts` 构造阶段强制 `initW/initH >= 1`，防止挂载瞬间容器 `0×0` 创建残废 WebGL2 后处理缓冲；
+  - 补齐 `webglcontextlost`（调用 `event.preventDefault()`）与 `webglcontextrestored`（重刷所有 CanvasTexture、图集贴图与状态失效重绘），新增 `invalidate()` 与 `isContextLost`；
+  - `src/terminal.mjs` 在 `visibilitychange`、`window.focus` 与 `resize()` 时强制 `scene.invalidate()` 消除切回前台跳过重绘的白板，并加入上下文丢失 700ms 超时无感自动重建（保留当前选曲、不重播开场、最多 3 次防死循环）。
+- **验证与构建**：
+  - Node 单元测试 **49 / 49 全部通过**；
+  - 无窗口 Chrome 实测通过：`0×0` 挂载延迟展开为 `1280×720` 自动完整渲染（0 报错），主动触发 `webglcontextlost` 后 100% 拦住并在 1 秒内自动重建健康新画布（0 报错）；
+  - 安装包 `dist/folia-rhinelab-0.3.2.zip` 共 10 文件，压缩后 3,568,289 字节（3.40 MiB），解压后 10,602,868 字节（10.11 MiB），SHA-256 为 `0B44AD762E1542C50D818C80938BC78D176EF88CE87CABA4FFA254E49FB4A7D7`，场景模块 `terminal-93dbf4c0f0f4.mjs`，已通过官方 `dev/folium/check.mjs` 无问题检查。
+
+---
+
 # Folia-RhineLab 0.3.1 Folium 2 公开接口升级与 Awesome-Folia 适配验证
 
 2026-12-13 根据 Folium 模组市场 `#344` 审查反馈完成全公开接口升级与 Awesome-Folia 应用内安装命名对齐。
