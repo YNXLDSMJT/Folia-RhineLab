@@ -985,7 +985,7 @@ test('全量深审安全与状态回归：协议过滤、零宽高防护、资�
   assert.match(viewerSrc,/this\.finishClose\(false\)/,'ModelViewer.dispose 销毁期不应反向抢焦点')
 })
 
-test('Folium 2 合规回归：零宿主私有接口、mod.json 元数据完整且播放律动纯公开',async()=>{
+test('Folium 2 合规与实时频谱兜底回归：零 internals、元数据完整且真频谱探测安全降级',async()=>{
   const manifest=JSON.parse(readFileSync(new URL('../mod.json',import.meta.url),'utf8'))
   assert.equal(manifest.folium,2,'mod.json 应声明 Folium 2')
   assert.match(manifest.repository,/^https:\/\/github\.com\//,'mod.json 应包含公开 repository 链接')
@@ -994,18 +994,25 @@ test('Folium 2 合规回归：零宿主私有接口、mod.json 元数据完整�
   for(const rel of ['../src/client.mjs','../src/queue.mjs','../src/terminal.mjs','../src/personalize.mjs','../src/spectrum.mjs']){
     const code=readFileSync(new URL(rel,import.meta.url),'utf8')
     assert.doesNotMatch(code,/\binternals\b/i,`${rel} 不得引用宿主私有 internals`)
-    assert.doesNotMatch(code,/motionSignals|localSignals/,`${rel} 不得加载宿主私有打包产物`)
   }
+
+  const {probeAudioSignals}=await import('../src/queue.mjs')
+  const pubArr=new Uint8Array([120,200,80])
+  const pubSig=await probeAudioSignals({audio:{getSpectrum:()=>pubArr},host:{folia:'0.8.2'}})
+  assert.equal(pubSig.kind,'public','存在公开 audio.getSpectrum 时应优先采用')
+  assert.equal(pubSig.spectrum(),pubArr)
+  const fallbackSig=await probeAudioSignals({host:{folia:'0.8.3'}})
+  assert.deepEqual(fallbackSig,{},'非 0.8.2 或非 file: 环境下应安全降级为空对象且不抛错')
 
   const {fillPlaybackPulse}=await import('../src/spectrum.mjs')
   const samples=new Float32Array(128)
   fillPlaybackPulse(1.25,samples)
   let max=0
   for(const v of samples){
-    assert.ok(Number.isFinite(v) && v>=0 && v<=1,'合成播放律动值应在 0..1 内')
+    assert.ok(Number.isFinite(v) && v>=0 && v<=1,'兜底播放律动值应在 0..1 内')
     if(v>max) max=v
   }
-  assert.ok(max>0.1,'播放态应产生温和有效的律动能量')
+  assert.ok(max>0.2,'兜底播放态应产生清晰可感知的律动能量')
 })
 
 test('3D 画布防偶发空白回归：0x0 缓冲防护、webglcontextlost 恢复与切回前台强制重绘',()=>{

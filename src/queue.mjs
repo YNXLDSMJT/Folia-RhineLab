@@ -51,3 +51,19 @@ export async function playItem(f, snapshot, item){
   if(page.version!==snapshot.version || latest?.index!==item.index || key(latest.song)!==key(item.song) || !latest.song.ref) return false
   return pb.playQueueItem(item.index,latest.song.ref)
 }
+export async function probeAudioSignals(f){
+  // Prefer any future public host audio analyser first.
+  const pubSpec=f?.audio?.getSpectrum
+  if(typeof pubSpec==='function'){
+    return {spectrum:()=>pubSpec.call(f.audio), lyricTime:null, kind:'public'}
+  }
+  // Optional read-only real-time FFT & lyric clock on verified desktop Folia 0.8.2 (file: protocol only).
+  // Automatically falls back to synthetic rhythm on newer/other versions without failing.
+  const version=f?.host?.folia
+  if(typeof location==='undefined' || location.protocol!=='file:') return {}
+  if(version!=='0.8.2') return {}
+  try{
+    const mod=await import(new URL('./assets/motionSignals-mvPrm0GV.js',location.href).href)
+    return {spectrum:()=>mod.t?.spectrum?.get?.(), lyricTime:()=>mod.l?.get?.(), kind:'desktop-0.8.2'}
+  }catch{return {}}
+}

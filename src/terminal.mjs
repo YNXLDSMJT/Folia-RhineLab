@@ -1,4 +1,4 @@
-import {fillPlaybackPulse} from './spectrum.mjs'
+import {fillBands,fillPlaybackPulse} from './spectrum.mjs'
 import {ArchiveScene} from './scene/scene'
 import {ArchiveCatalog} from './scene/data'
 import {wrap} from './scene/archive-loop'
@@ -24,7 +24,7 @@ import {
   validateCustomPngDataUrl,
   isPngMagicBytes,
 } from './scene/brand'
-import {readQueue,collections,key,playItem,describeSongMeta,safeCover} from './queue.mjs'
+import {readQueue,collections,key,playItem,describeSongMeta,probeAudioSignals,safeCover} from './queue.mjs'
 import {
   CURATED_PALETTE,
   EQ_PRESETS,
@@ -359,6 +359,8 @@ export async function start(root,f,signal,prefs){
     docDecrypt.clear()
     viewer?.dispose();scan.dispose();scene?.dispose()
   },{once:true})
+  const signals=await probeAudioSignals(f)
+  if(signal.aborted) return
 
   function message(s,ms=3000){
     clearTimeout(timeout)
@@ -1197,7 +1199,7 @@ export async function start(root,f,signal,prefs){
     likeBtn.classList.toggle('is-liked',!!s.liked)
     likeBtn.disabled=!s.canLike
     if(!seeking) setBarVisual(currentDuration?s.position/currentDuration:0)
-    displayLyrics(s.position,changed||lastLyricIndex!==nowIndex)
+    displayLyrics(signals.lyricTime?.()??s.position,changed||lastLyricIndex!==nowIndex)
     lastLyricIndex=nowIndex
     return playing
   }
@@ -1218,7 +1220,7 @@ export async function start(root,f,signal,prefs){
     // Folia may deliver lyrics between songChanged and the next playback tick.
     if(key(state.song)!==previousSong){tick=0;return}
     lines=e.lines??[]
-    displayLyrics(state.position,true)
+    displayLyrics(signals.lyricTime?.()??state.position,true)
   }))
   clean.push(f.events.on('playback.songChanged',()=>{tick=0}))
   clean.push(f.events.on('playback.failed',()=>message('Folia 无法播放这首歌，请检查音源')))
@@ -1622,7 +1624,9 @@ export async function start(root,f,signal,prefs){
       }else if(viewer?.isOpen){
         const active=playing&&!reduced&&prefs.rhythm!=='off'
         if(active){
-          fillPlaybackPulse(t,samples)
+          const fft=signals.spectrum?.()
+          if(fft?.length) fillBands(fft,samples)
+          else fillPlaybackPulse(t,samples)
           envelope.ingest(samples,t)
         }
         const bands=envelope.update(dt,t,active)
@@ -1635,8 +1639,11 @@ export async function start(root,f,signal,prefs){
           return
         }
         const active=playing&&!reduced&&prefs.rhythm!=='off'
+        let liveFft=null
         if(active){
-          fillPlaybackPulse(t,samples)
+          liveFft=signals.spectrum?.()
+          if(liveFft?.length) fillBands(liveFft,samples)
+          else fillPlaybackPulse(t,samples)
           envelope.ingest(samples,t)
         }
         const bands=envelope.update(dt,t,active)
@@ -1646,7 +1653,7 @@ export async function start(root,f,signal,prefs){
         }
         // Subtle live 8-bar oscilloscope in transport bar
         for(let i=0;i<8;i++){
-          const target=playing?(.18+.26*(.5+.5*Math.sin(t*4.2+i*.9))*(.75+.25*Math.sin(t*1.7+i*.4))):0.12
+          const target=playing?(liveFft?.length?Math.min(1,(samples[i*6]||0)*1.35+.12):(.18+.36*(.5+.5*Math.sin(t*4.2+i*.9))*(.7+.3*Math.sin(t*1.9+i*.4)))):0.12
           vizSmooth[i]+=(target-vizSmooth[i])*(1-Math.exp(-dt*14))
           eqVizBars[i].style.transform=`scaleY(${Math.max(.12,vizSmooth[i]).toFixed(3)})`
         }

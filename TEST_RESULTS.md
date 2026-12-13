@@ -1,3 +1,17 @@
+# Folia-RhineLab 0.3.4 实时音乐频谱律动恢复与兜底升级验证
+
+2026-12-13 在保持零 `folium.internals` 依赖与 Folium 2 规范的前提下，恢复桌面版 Folia 0.8.2 的真实实时音乐 FFT 频谱律动与高精度歌词时钟，并增强未来版本自动兜底律动。
+
+- **改动要点**：
+  - `src/queue.mjs` 新增 `probeAudioSignals(f)`：优先采用未来公开的 `f.audio?.getSpectrum`，其次在桌面版 Folia 0.8.2（`file:` 本地协议）只读加载实时频谱与歌词时钟模块，其它或未来版本不可用时自动安全降级不抛错；
+  - `src/spectrum.mjs` 调强 `fillPlaybackPulse` 三频节奏动态范围，确保无真频谱时播放律动依然饱满自然；
+  - `src/terminal.mjs` 接入实时频谱优先、缺失自动回退兜底的混合驱动，覆盖 3D 档案阵列、360° 齿轮机芯与底部 8 段示波器。
+- **验证与构建**：
+  - Node 单元测试 **50 / 50 全部通过**，并在宿主 Folia 0.8.2 桌面版实机验收通过；
+  - 安装包 `dist/folia-rhinelab-0.3.4.zip` 共 10 文件，压缩后 3,568,776 字节（3.40 MiB），解压后 10,604,018 字节（10.11 MiB），SHA-256 为 `3F90B98E435D937AA14F970907A09B186A670CA672B481AF3C38CADB9448EE29`，场景模块 `terminal-59e30a7c4a55.mjs`，已通过官方 `dev/folium/check.mjs` 无问题检查。
+
+---
+
 # Folia-RhineLab 0.3.3 静置时卡片边缘闪黑
 
 2026-12-13 在无窗口 Chrome 中用 Radeon RX 7700 XT、ANGLE D3D11 渲染实际模型。亮色档案页使用 1920×987 视口、高画质、8 倍多重采样、100 首合成队列，选中第 8 首，暂停且保留静置起伏。

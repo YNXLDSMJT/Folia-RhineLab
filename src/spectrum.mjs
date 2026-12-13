@@ -9,15 +9,16 @@ export function fillBands(fft, samples) {
     samples[i]=samples[i+64]=peak/255
   }
 }
-// Gentle, non-repeating synthetic playback pulse when the host tab exposes no public analyser.
+// Expressive, non-repeating fallback pulse when no real-time host FFT is available.
 export function fillPlaybackPulse(time, samples) {
-  const beat = 0.5 + 0.5 * Math.sin(time * 2.15)
-  const breath = 0.5 + 0.5 * Math.sin(time * 0.83 + 1.1)
+  const kick = Math.pow(0.5 + 0.5 * Math.sin(time * 3.6), 2.4)
+  const swell = 0.5 + 0.5 * Math.sin(time * 1.15 + 0.7)
+  const shimmer = 0.5 + 0.5 * Math.sin(time * 5.2 + 1.9)
   for (let i=0;i<64;i++) {
     let v
-    if (i < 8) v = 0.16 + 0.22 * beat * (0.65 + 0.35 * Math.sin(time * 3.1 + i * 0.45))
-    else if (i < 32) v = 0.12 + 0.17 * breath * (0.5 + 0.5 * Math.sin(time * 2.6 + i * 0.34))
-    else v = 0.06 + 0.10 * (0.5 + 0.5 * Math.sin(time * 3.9 + i * 0.52)) * (0.6 + 0.4 * beat)
-    samples[i] = samples[i+64] = v
+    if (i < 8) v = 0.14 + 0.54 * kick * (0.72 + 0.28 * Math.sin(time * 2.1 + i * 0.45))
+    else if (i < 32) v = 0.12 + 0.36 * swell * (0.55 + 0.45 * Math.sin(time * 3.1 + i * 0.36))
+    else v = 0.08 + 0.24 * shimmer * (0.5 + 0.5 * Math.sin(time * 4.7 + i * 0.52))
+    samples[i] = samples[i+64] = Math.min(1, Math.max(0, v))
   }
 }
