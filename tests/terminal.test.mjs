@@ -108,6 +108,31 @@ import {createRequire} from 'node:module'
 import vm from 'node:vm'
 const require=createRequire(import.meta.url)
 
+test('阵列与单卡只在磨砂玻璃法线异常时保护照明和折射采样',()=>{
+  const THREE=require('three')
+  const src=readFileSync(new URL('../src/scene/theme-material.ts',import.meta.url),'utf8')
+  const mod={exports:{}}
+  vm.runInNewContext(require('esbuild').transformSync(src,{loader:'ts',format:'cjs'}).code,
+    {module:mod,exports:mod.exports,require})
+  for(const instanced of [false,true]){
+    for(const name of ['Frosted_Polymer','Ivory_Edges']){
+      const mat=new THREE.MeshPhysicalMaterial()
+      mod.exports.themeMaterial(mat,name,instanced)
+      const shader={...THREE.ShaderLib.physical,uniforms:{}}
+      mat.onBeforeCompile(shader)
+      const frag=shader.fragmentShader
+      if(name==='Ivory_Edges'){
+        assert.doesNotMatch(frag,/isnan\(normal\)/)
+        continue
+      }
+      const start=frag.indexOf('#include <normal_fragment_begin>')
+      const lights=frag.indexOf('#include <lights_physical_fragment>')
+      assert.ok(start>=0 && lights>start && frag.indexOf('#include <transmission_fragment>')>lights)
+      assert.match(frag.slice(start,lights),/if \(any\(isnan\(normal\)\) \|\| any\(isinf\(normal\)\)\) \{\s*normal = nonPerturbedNormal = vec3\(0\.0, 0\.0, 1\.0\);/)
+    }
+  }
+})
+
 test('静置微起伏平滑连续、有界克制，且相邻卡片带有柔和波浪相位差',()=>{
   const {transformSync}=require('esbuild')
   const src=transformSync(readFileSync(new URL('../src/scene/motion.ts',import.meta.url),'utf8'),{loader:'ts',format:'cjs',target:'es2022'}).code
