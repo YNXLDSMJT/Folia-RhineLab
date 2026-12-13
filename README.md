@@ -1,4 +1,3 @@
-<img width="1920" height="1200" alt="image" src="https://github.com/user-attachments/assets/ce31dc41-0b6e-4f06-a7aa-b3cd71e26166" /><div align="center">
 
 # Folia-RhineLab
 
