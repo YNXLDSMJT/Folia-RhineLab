@@ -1,4 +1,4 @@
-<div align="center">
+<img width="1920" height="1200" alt="image" src="https://github.com/user-attachments/assets/ce31dc41-0b6e-4f06-a7aa-b3cd71e26166" /><div align="center">
 
 # Folia-RhineLab
 
@@ -24,6 +24,7 @@
 
 | 亮色档案阵列（353 首大歌单 · 经典莱茵橙） | 暗色档案阵列（磨砂黑质感 · 封面微光） |
 | :---: | :---: |
+|把封面填充到 3D 档案面上<img width="1920" height="1200" alt="image" src="https://github.com/user-attachments/assets/3ebe892e-f0d5-43f0-975c-2ca711c87402" /> |
 | ![亮色档案阵列](docs/showcase/01-array-light.jpg) | ![暗色档案阵列](docs/showcase/02-array-dark.jpg) |
 | **开场权限验证与扫描圆环** | **抽取档案与同步涂黑解密** |
 | ![开场扫描圆环](docs/showcase/03-boot-scan.jpg) | ![抽取档案涂黑解密](docs/showcase/04-dossier-decrypt.jpg) |
@@ -46,7 +47,7 @@
 
 ## 安装
 
-1. 前往[最新版下载页](https://github.com/utrgdfg/Folia-RhineLab/releases/latest)，在 **Assets** 中下载 `folia-rhinelab-版本号.zip`（如已通过 Awesome-Folia 登记，也可直接在 Folia 模组市场内安装）。跳过 GitHub 自动生成的 `Source code` 压缩包。
+1. 前往[[下载页](](https://github.com/YNXLDSMJT/Folia-RhineLab/releases))，在 **Assets** 中下载 `folia-rhinelab-版本号.zip`（如已通过 Awesome-Folia 登记，也可直接在 Folia 模组市场内安装）。跳过 GitHub 自动生成的 `Source code` 压缩包。
 2. 在 Folia 桌面版打开「设置 → 模组」，启用社区模组。选择「从 ZIP 安装」，或直接将下载的 ZIP 拖入模组面板。
 3. 启用「莱茵生命」。如出现未签名提示，请核对来源和所需权限，确认信任后再继续。更新后可能需要重新确认。
 4. 如果档案阵列为空，先在 Folia 播放一首歌，或将歌单加入播放队列。
