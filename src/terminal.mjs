@@ -326,10 +326,13 @@ export async function start(root,f,signal,prefs){
   let openPopover='',lines=[],line=-1,boot,bootStart=0,arrivalTime=-1,entryTarget=null,previousSong,nowIndex=-1,stageScale=1
   let currentDuration=0,seeking=false,seekRatio=0,aiTheme=null,eqState=null,eqDraft=null,volTimer=0,lastAutoEqKey=''
   let launchState=null,lastMoodCss='',wasGliding=false,glideUiDirty=false,leftForPlayer=false,wasHiddenBox=false,playerFlagTimer=0,returnFrame=0,recoverTimer=0,recovering=false,recoverCount=0
+  let store
+  try {store=f.internals?.stores?.playback} catch {}
+  const raw=()=>store?.getState?.()??{}
   const catalog=new ArchiveCatalog(), envelope=new SpectrumEnvelope(), samples=new Float32Array(128)
   const track=()=>catalog.records[selected]?.track
   const songCover=song=>safeCover(describeSongMeta(f.omni,song)?.coverUrl||song?.coverUrl)
-  const trackCover=t=>t?.coverUrl || (t?.item?.song?songCover(t.item.song):'') || ''
+  const trackCover=t=>t?.coverUrl || (t?.item?.song?songCover(t.item.song):'') || (t?.item.index===nowIndex?safeCover(raw().cachedCoverUrl):'') || ''
   if(!f.omni?.searchSongs) text('#empty-hint','在 Folia 播放或添加歌曲到当前队列后，档案阵列会自动展开。')
   const activeKey=()=>songKey(track()?.item?.song||track())
   const playingKey=()=>{
@@ -844,7 +847,7 @@ export async function start(root,f,signal,prefs){
     if(signal.aborted)return
     clearTimeout(refreshTimer)
     const before=track()
-    try {snapshot=readQueue(pb,f.omni)}catch{
+    try {snapshot=readQueue(pb,f.omni,raw())}catch{
       if(!catalog.collections.length)catalog.update(collections([]))
       refreshTimer=setTimeout(refresh,500);return
     }
@@ -1189,7 +1192,7 @@ export async function start(root,f,signal,prefs){
     currentDuration=s.duration||0
     const currentTrack=catalog.records[nowIndex]?.track
     const inLane=track()?.item.index===nowIndex
-    scene?.setNowPlaying({id:String(nowIndex),listId:inLane?track().listId:(currentTrack?.listId||'queue'),title:s.song?.title||'',artist:s.song?.artist||'',album:s.song?.album||'',coverUrl:currentTrack?.coverUrl||songCover(s.song)||'',playing,progress:s.position,duration:s.duration})
+    scene?.setNowPlaying({id:String(nowIndex),listId:inLane?track().listId:(currentTrack?.listId||'queue'),title:s.song?.title||'',artist:s.song?.artist||'',album:s.song?.album||'',coverUrl:currentTrack?.coverUrl||songCover(s.song)||safeCover(raw().cachedCoverUrl)||'',playing,progress:s.position,duration:s.duration})
     if(inLane)artwork()
     text('#now',s.song?.title||'未播放')
     $('#toggle').classList.toggle('is-playing',playing)

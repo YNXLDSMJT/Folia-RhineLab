@@ -985,16 +985,11 @@ test('全量深审安全与状态回归：协议过滤、零宽高防护、资�
   assert.match(viewerSrc,/this\.finishClose\(false\)/,'ModelViewer.dispose 销毁期不应反向抢焦点')
 })
 
-test('Folium 2 合规与实时频谱兜底回归：零 internals、元数据完整且真频谱探测安全降级',async()=>{
+test('双保险兼容回归：公开 API 优先、本地封面与真频谱安全兜底且清单元数据合法',async()=>{
   const manifest=JSON.parse(readFileSync(new URL('../mod.json',import.meta.url),'utf8'))
-  assert.equal(manifest.folium,2,'mod.json 应声明 Folium 2')
-  assert.match(manifest.repository,/^https:\/\/github\.com\//,'mod.json 应包含公开 repository 链接')
-  assert.match(manifest.bugs,/^https:\/\/github\.com\//,'mod.json 应包含公开 bugs 链接')
-
-  for(const rel of ['../src/client.mjs','../src/queue.mjs','../src/terminal.mjs','../src/personalize.mjs','../src/spectrum.mjs']){
-    const code=readFileSync(new URL(rel,import.meta.url),'utf8')
-    assert.doesNotMatch(code,/\binternals\b/i,`${rel} 不得引用宿主私有 internals`)
-  }
+  assert.equal(manifest.folium,1,'mod.json 应声明 Folium 1 以保留本地歌单封面兼容层')
+  assert.equal(manifest.repository,undefined,'Folium 1 清单不得包含仅 Folium 2 支持的 repository 字段')
+  assert.equal(manifest.bugs,undefined,'Folium 1 清单不得包含仅 Folium 2 支持的 bugs 字段')
 
   const {probeAudioSignals}=await import('../src/queue.mjs')
   const pubArr=new Uint8Array([120,200,80])

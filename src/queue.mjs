@@ -1,11 +1,13 @@
-// Read queue pages via public Folium playback API and enrich online songs via public synchronous omni.describeSong.
+// Enrich queue entries via public synchronous omni.describeSong first;
+// fall back to read-only local queue metadata when available (e.g. local files where omni returns null).
 export const key=s=>JSON.stringify([s?.source,s?.id??[s?.title,s?.artist]])
 export const safeCover=url=>typeof url==='string' && /^(https?:|blob:|folia-[a-z-]+:|data:image\/(?!svg\+xml))/i.test(url)?url:''
 export function describeSongMeta(omni, song){
   if(!omni?.describeSong || !song?.ref) return null
   try { return omni.describeSong(song) || null } catch { return null }
 }
-export function readQueue(pb, omni){
+export function readQueue(pb, omni, raw){
+  const songs=raw?.playQueue??[]
   const first=pb.getQueue({offset:0,limit:500})
   const items=[...first.items]
   while(items.length<first.length){
@@ -13,13 +15,22 @@ export function readQueue(pb, omni){
     if(page.version!==first.version || page.length!==first.length || !page.items.length) throw Error('队列正在变化')
     items.push(...page.items)
   }
-  return {...first,items:items.map(item=>({...item,details:describeSongMeta(omni,item.song)}))}
+  return {...first,items:items.map(item=>{
+    const details=describeSongMeta(omni,item.song)
+    const s=songs[item.index]
+    const matches=s && (item.song.id!=null?String(s.id)===item.song.id:s.name===item.song.title)
+    return {...item,details,raw:matches?s:null}
+  })}
 }
 export function trackOf(item){
-  const {index,song,details}=item
-  const duration=details?.durationMs!=null?Number(details.durationMs)/1000:Number(song?.duration??0)
+  const {index,song,details,raw}=item
+  const duration=details?.durationMs!=null
+    ? Number(details.durationMs)/1000
+    : raw?.durationMs!=null
+      ? Number(raw.durationMs)/1000
+      : Number(raw?.duration??song?.duration??0)
   return {id:String(index),listId:'queue',title:song.title||'无标题',artist:song.artist||'未知艺术家',album:song.album||'',source:song.source||'Folia',
-    duration:Number.isFinite(duration)&&duration>0?duration:0,coverUrl:safeCover(details?.coverUrl||song?.coverUrl),item}
+    duration:Number.isFinite(duration)&&duration>0?duration:0,coverUrl:safeCover(details?.coverUrl||raw?.coverUrl||raw?.album?.coverUrl||song?.coverUrl),item}
 }
 export function collections(items){
   const tracks=items.map(trackOf)

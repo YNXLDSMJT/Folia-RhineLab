@@ -42,7 +42,7 @@ test('分页期间改变队列时放弃混合快照',()=>{
   pb.getQueue=o=>{if(o.offset)change();return page(o)}
   assert.throws(()=>readQueue(pb,{}),/队列正在变化/)
 })
-test('通过公开 omni.describeSong 读取封面与时长，过滤脚本协议并安全处理异常',()=>{
+test('通过公开 omni.describeSong 优先读取在线封面，本地歌曲自动兜底读取队列封面并过滤脚本协议',()=>{
   const table={
     '0':{durationMs:2400,coverUrl:'https://example.org/0'},
     '1':{durationMs:1800,coverUrl:'javascript:bad()'},
@@ -54,11 +54,18 @@ test('通过公开 omni.describeSong 读取封面与时长，过滤脚本协议�
       return table[song.id]??null
     }
   }
-  const tracks=readQueue(source(3).pb,omni).items.map(trackOf)
+  const raw={
+    playQueue:[
+      {id:0,durationMs:9999,coverUrl:'https://ignored-when-public-exists.test/0'},
+      {id:1,coverUrl:'https://fallback-for-bad-public.test/1'},
+      {id:2,durationMs:3200,album:{coverUrl:'folia-local://cover/2'}},
+    ]
+  }
+  const tracks=readQueue(source(3).pb,omni,raw).items.map(trackOf)
   assert.equal(tracks[0].duration,2.4)
   assert.equal(tracks[1].duration,1.8)
-  assert.equal(tracks[2].duration,0)
-  assert.deepEqual(tracks.map(t=>t.coverUrl),['https://example.org/0','',''])
+  assert.equal(tracks[2].duration,3.2)
+  assert.deepEqual(tracks.map(t=>t.coverUrl),['https://example.org/0','','folia-local://cover/2'])
 })
 test('每首歌来自不同专辑时按队列均匀分排，绝不出现一排一首歌，且保持原队列下标顺序',()=>{
   for(const n of [1,5,12,13,21,50,125]){

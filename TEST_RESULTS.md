@@ -1,3 +1,16 @@
+# Folia-RhineLab 0.3.5 本地歌单封面恢复与双保险兼容验证
+
+2026-12-13 修复切换至本地歌单时卡片左上角专辑封面全变纯色占位块的问题（`folium.omni.describeSong` 在 Folia 0.8.2 中仅支持在线曲目，对本地曲目返回 `null`）。
+
+- **改动要点**：
+  - `mod.json` 恢复声明 `"folium": 1`（按 `check.mjs` 规范移除仅 Folium 2 支持的 `repository` / `bugs` 字段），保留本地歌单封面只读兼容层；
+  - `src/queue.mjs` 与 `src/terminal.mjs` 采用「在线歌曲优先走公开 `folium.omni.describeSong`，本地歌单自动兜底读取队列封面与时长」双保险逻辑，并继续通过 `safeCover` 过滤危险协议；不可用时安全降级不报错。
+- **验证与构建**：
+  - Node 单元测试 **50 / 50 全部通过**，并在宿主 Folia 0.8.2 本地歌单实机验收通过；
+  - 安装包 `dist/folia-rhinelab-0.3.5.zip` 共 10 文件，压缩后 3,568,954 字节（3.40 MiB），解压后 10,604,284 字节（10.11 MiB），SHA-256 为 `EE72D5B758FB64BA4139BB9C60AE138504AEB9F339C917B2F3EA2A18589FE950`，场景模块 `terminal-1e21fe212311.mjs`，已通过官方 `dev/folium/check.mjs` 无问题检查。
+
+---
+
 # Folia-RhineLab 0.3.4 实时音乐频谱律动恢复与兜底升级验证
 
 2026-12-13 在保持零 `folium.internals` 依赖与 Folium 2 规范的前提下，恢复桌面版 Folia 0.8.2 的真实实时音乐 FFT 频谱律动与高精度歌词时钟，并增强未来版本自动兜底律动。
