@@ -13,6 +13,16 @@ export function themeMaterial(material: THREE.Material, name: string, instanced 
   const color = new THREE.Color(surfaces[name] ?? (name.includes("Orange") ? "#bb8850" : "#969f9f"));
   material.onBeforeCompile = (shader, renderer) => {
     before.call(material, shader, renderer);
+    if (name === "Frosted_Polymer") {
+      // A non-finite edge normal can poison the transmission mip chain across many cards.
+      // Keep both view-space normals finite before Three computes lighting and refraction.
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <normal_fragment_begin>", `#include <normal_fragment_begin>
+        if (any(isnan(normal)) || any(isinf(normal))) {
+          normal = nonPerturbedNormal = vec3(0.0, 0.0, 1.0);
+        }`,
+      );
+    }
     shader.uniforms.rhineTheme = amount;
     shader.uniforms.rhineDarkSurface = { value: color };
     shader.uniforms.rhineSubduedIndex = subduedIndex;
