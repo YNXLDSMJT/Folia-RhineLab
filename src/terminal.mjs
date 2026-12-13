@@ -325,7 +325,7 @@ export async function start(root,f,signal,prefs){
   let selected=0,snapshot={items:[],currentIndex:-1},detail=false,mode='',searchTab='queue',omniProvider=''
   let openPopover='',lines=[],line=-1,boot,bootStart=0,arrivalTime=-1,entryTarget=null,previousSong,nowIndex=-1,stageScale=1
   let currentDuration=0,seeking=false,seekRatio=0,aiTheme=null,eqState=null,eqDraft=null,volTimer=0,lastAutoEqKey=''
-  let launchState=null,lastMoodCss='',wasGliding=false,glideUiDirty=false,leftForPlayer=false,wasHiddenBox=false,playerFlagTimer=0,returnFrame=0
+  let launchState=null,lastMoodCss='',wasGliding=false,glideUiDirty=false,leftForPlayer=false,wasHiddenBox=false,playerFlagTimer=0,returnFrame=0,recoverTimer=0,recovering=false,recoverCount=0
   const catalog=new ArchiveCatalog(), envelope=new SpectrumEnvelope(), samples=new Float32Array(128)
   const track=()=>catalog.records[selected]?.track
   const songCover=song=>safeCover(describeSongMeta(f.omni,song)?.coverUrl||song?.coverUrl)
@@ -350,7 +350,7 @@ export async function start(root,f,signal,prefs){
   }
   const clean=[]
   signal.addEventListener('abort',()=>{
-    clearTimeout(timeout);clearTimeout(refreshTimer);clearTimeout(hudTimer);clearTimeout(omniTimer);clearTimeout(volTimer);clearTimeout(launchTimer);clearTimeout(artTimer);clearTimeout(playerFlagTimer)
+    clearTimeout(timeout);clearTimeout(refreshTimer);clearTimeout(hudTimer);clearTimeout(omniTimer);clearTimeout(volTimer);clearTimeout(launchTimer);clearTimeout(artTimer);clearTimeout(playerFlagTimer);clearTimeout(recoverTimer)
     cancelAnimationFrame(returnFrame)
     omniAbort?.abort();vault.dispose();cancelAnimationFrame(frame)
     observer?.disconnect()
@@ -1514,8 +1514,12 @@ export async function start(root,f,signal,prefs){
     if(returningFromHidden){
       leftForPlayer=false
       clearTimeout(playerFlagTimer)
+      if(scene?.isContextLost){
+        scheduleRecover(0)
+        return
+      }
     }
-    scene?.resize();viewer?.resize()
+    scene?.resize();scene?.invalidate();viewer?.resize()
     if(detail) docDecrypt.refresh()
     stageScale=Math.min(host.clientWidth/1920,host.clientHeight/1080)
     stage.style.transform='translate(-50%,-50%) scale('+stageScale+')'
@@ -1625,6 +1629,11 @@ export async function start(root,f,signal,prefs){
         viewer.setPlaybackState(playing,Math.min(1,bands.low*.72+bands.mid*.45))
         viewer.update(t)
       }else if(ready){
+        if(scene?.isContextLost){
+          scheduleRecover(0)
+          frame=requestAnimationFrame(animate)
+          return
+        }
         const active=playing&&!reduced&&prefs.rhythm!=='off'
         if(active){
           fillPlaybackPulse(t,samples)
@@ -1705,40 +1714,112 @@ export async function start(root,f,signal,prefs){
     }
     frame=requestAnimationFrame(animate)
   }
+  async function mountScene(isRecovery){
+    const next=new ArchiveScene(host,undefined,false,'baseline',catalog)
+    scene=next
+    applyMotion()
+    next.setTheme(prefs.dark,true);theme()
+    applyLogoUI()
+    next.onSelect=(i,cell)=>choose(i,cell?{cell}:undefined)
+    next.onNavigate=navigate
+    next.onPlay=(i,cell)=>{choose(i,{cell});launchPlay()}
+    next.onContextLost=()=>scheduleRecover(700)
+    next.onContextRestored=()=>{
+      clearTimeout(recoverTimer)
+      recoverCount=0
+      next.invalidate()
+      if(!signal.aborted&&!document.hidden){
+        cancelAnimationFrame(frame)
+        frame=requestAnimationFrame(animate)
+      }
+    }
+    next.setMode(detail?'detail':'archive')
+    if(prefs.rhythm!=='off')next.setRhythmStyle(prefs.rhythm)
+    choose(selected);playing=sync()
+    await next.load()
+    if(signal.aborted||scene!==next){next.dispose();return}
+    next.setQuality(qualityPresets[prefs.quality])
+    next.setAntialiasStyle(prefs.aaStyle==='soft'?'soft':'crisp')
+    if(!observer){observer=new ResizeObserver(resize);observer.observe(host)}
+    if(host.clientWidth>0&&host.clientHeight>0){
+      next.resize()
+      next.warmUp()
+      ready=true;message('')
+      if(isRecovery){
+        next.snapToArchive()
+        if(detail) next.setMode('detail')
+        next.flushSpines()
+        next.invalidate()
+      }else{
+        if(prefs.boot&&!reduced)intro()
+        else playReturnEntrance()
+      }
+      next.update(performance.now()/1000)
+    }else{
+      ready=true;wasHiddenBox=true;message('')
+      next.snapToArchive()
+    }
+  }
+  function scheduleRecover(delay=700){
+    if(signal.aborted||recovering||recoverCount>=3) return
+    clearTimeout(recoverTimer)
+    recoverTimer=setTimeout(()=>void recoverScene(),delay)
+  }
+  async function recoverScene(){
+    if(signal.aborted||recovering||recoverCount>=3) return
+    if(scene&&!scene.isContextLost){scene.invalidate();return}
+    if(document.hidden||host.clientWidth<=0||host.clientHeight<=0){
+      wasHiddenBox=true
+      return
+    }
+    recovering=true
+    recoverCount++
+    ready=false
+    try{
+      scene?.dispose()
+      scene=null
+      await mountScene(true)
+      if(!signal.aborted&&scene&&!scene.isContextLost){
+        recoverCount=0
+        cancelAnimationFrame(frame)
+        frame=requestAnimationFrame(animate)
+      }
+    }catch(error){
+      if(!signal.aborted) f.log.error('RhineLab recover',String(error))
+    }finally{
+      recovering=false
+    }
+  }
+  function wakeScene(){
+    if(signal.aborted||document.hidden) return
+    if(launchState?.dispatched) finishLaunchCleanup()
+    if(scene?.isContextLost){
+      scheduleRecover(0)
+      return
+    }
+    if(wasHiddenBox&&host.clientWidth>0&&host.clientHeight>0){
+      resize()
+      return
+    }
+    scene?.invalidate()
+    if(leftForPlayer&&ready&&!boot&&!viewer?.isOpen&&host.clientWidth>0&&host.clientHeight>0){
+      leftForPlayer=false
+      clearTimeout(playerFlagTimer)
+      playReturnEntrance()
+    }
+    cancelAnimationFrame(frame)
+    frame=requestAnimationFrame(animate)
+  }
   listen(document,'visibilitychange',()=>{
     cancelAnimationFrame(frame)
-    if(!document.hidden){
-      if(launchState?.dispatched) finishLaunchCleanup()
-      if(leftForPlayer&&ready&&!boot&&!viewer?.isOpen&&host.clientWidth>0&&host.clientHeight>0){
-        leftForPlayer=false
-        clearTimeout(playerFlagTimer)
-        playReturnEntrance()
-      }
-      frame=requestAnimationFrame(animate)
-    }
+    if(!document.hidden) wakeScene()
+  })
+  listen(window,'focus',()=>{
+    if(!document.hidden) wakeScene()
   })
   host.focus()
   try{
-    scene=new ArchiveScene(host,undefined,false,'baseline',catalog)
-    applyMotion()
-    scene.setTheme(prefs.dark,true);theme()
-    applyLogoUI()
-    scene.onSelect=(i,cell)=>choose(i,cell?{cell}:undefined)
-    scene.onNavigate=navigate
-    scene.onPlay=(i,cell)=>{choose(i,{cell});launchPlay()}
-    scene.setMode('archive')
-    if(prefs.rhythm!=='off')scene.setRhythmStyle(prefs.rhythm)
-    choose(selected);playing=sync()
-    await scene.load()
-    if(signal.aborted)return
-    scene.setQuality(qualityPresets[prefs.quality])
-    scene.setAntialiasStyle(prefs.aaStyle==='soft'?'soft':'crisp')
-    observer=new ResizeObserver(resize);observer.observe(host);resize()
-    scene.warmUp()
-    ready=true;message('')
-    if(prefs.boot&&!reduced)intro()
-    else playReturnEntrance()
-    scene.update(performance.now()/1000)
+    await mountScene(false)
   }catch(error){
     if(signal.aborted)return
     f.log.error('RhineLab',String(error));scene?.dispose();scene=null;ready=false
